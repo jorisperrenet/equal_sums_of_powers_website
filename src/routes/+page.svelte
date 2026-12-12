@@ -485,7 +485,7 @@
 	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
 		{#if data.showRecent}
 			<section
-				class="mb-9 border border-[#aaa] bg-white p-5 sm:p-6"
+				class="mb-6 border border-[#aaa] bg-white p-5 sm:p-6"
 				aria-labelledby="welcome-heading"
 			>
 				<h2 id="welcome-heading" class="font-serif text-2xl font-bold">
@@ -535,6 +535,23 @@
 						<h3 class="text-xs font-bold tracking-wider text-[#555] uppercase">What's new</h3>
 						<ul class="mt-2 space-y-2 text-sm leading-6 text-[#333]">
 							<li>
+								<span class="font-bold">Dec 2026.</span>
+								First solution of
+								<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
+									>(6, 1, 6)</a
+								>, by John Pearson.
+							</li>
+							<li>
+								<span class="font-bold">Dec 2026.</span>
+								New categories
+								<a href={data.categoryPaths['5-1-5']} class="text-[#0645ad] hover:underline"
+									>(5, 1, 5)</a
+								>, with all solutions below 10,007 from James Waldby's search, and
+								<a href={data.categoryPaths['5-2-4']} class="text-[#0645ad] hover:underline"
+									>(5, 2, 4)</a
+								>.
+							</li>
+							<li>
 								<span class="font-bold">Oct 2026.</span>
 								New category
 								<a
@@ -553,6 +570,67 @@
 				</div>
 			</section>
 
+			<section
+				class="mb-9 border-2 border-[#8a6d1f] bg-[#fffaeb] p-5 sm:p-6"
+				aria-labelledby="news-heading"
+			>
+				<p class="text-xs font-bold tracking-wider text-[#7a5d12] uppercase">
+					News · 4 December 2026
+				</p>
+				<h2 id="news-heading" class="mt-1 font-serif text-2xl font-bold">
+					First known solution of (6, 1, 6)
+				</h2>
+				<div class="mt-3 overflow-x-auto">
+					<p class="font-serif text-lg whitespace-nowrap">
+						10874440<sup>6</sup> + 14329791<sup>6</sup> + 16860816<sup>6</sup> + 17333484<sup>6</sup
+						>
+						+ 21743400<sup>6</sup> + 31884216<sup>6</sup>
+						<span class="px-1 font-sans font-bold">=</span> 32673727<sup>6</sup>
+					</p>
+				</div>
+				<p class="mt-3 max-w-3xl text-sm leading-6 text-[#333]">
+					An <i>n</i>th power written as a sum of <i>n</i> <i>n</i>th powers was already known for
+					fourth powers
+					<a href={data.categoryPaths['4-1-4']} class="text-[#0645ad] hover:underline">(4, 1, 4)</a
+					>, Norrie 1911; fifth powers
+					<a href={data.categoryPaths['5-1-5']} class="text-[#0645ad] hover:underline">(5, 1, 5)</a
+					>, Lander, Parkin and Selfridge 1967; seventh powers
+					<a href={data.categoryPaths['7-1-7']} class="text-[#0645ad] hover:underline">(7, 1, 7)</a
+					>, Dodrill 1999; and eighth powers
+					<a href={data.categoryPaths['8-1-8']} class="text-[#0645ad] hover:underline">(8, 1, 8)</a
+					>, Chase 2000. For sixth powers, no example was known.
+				</p>
+				<p class="mt-2 max-w-3xl text-sm leading-6 text-[#333]">
+					Not for lack of searching: Jean-Charles Meyrignac's distributed search began in 1999, and
+					Resta and Meyrignac (2002) showed there is no solution with largest term below 730,000.
+					Pearson's largest term, 32,673,727, lies about 45 times beyond that bound. He wrote the
+					search code with AI agents (Claude Fable 5.2).
+				</p>
+				<p class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+					<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
+						>Category (6, 1, 6)</a
+					>
+					<a
+						href="https://johnpphd.com/math"
+						target="_blank"
+						rel="noreferrer"
+						class="text-[#0645ad] hover:underline">John Pearson ↗</a
+					>
+					<a
+						href="https://math.stackexchange.com/questions/392857"
+						target="_blank"
+						rel="noreferrer"
+						class="text-[#0645ad] hover:underline">Math.SE thread ↗</a
+					>
+					<a
+						href="https://zenodo.org/records/24809896"
+						target="_blank"
+						rel="noreferrer"
+						class="text-[#0645ad] hover:underline">Zenodo ↗</a
+					>
+				</p>
+			</section>
+
 			<section aria-labelledby="recent-heading">
 				<div class="border-b-2 border-[#555] pb-3">
 					<h1 id="recent-heading" class="font-serif text-3xl font-bold">Recent Results</h1>
@@ -561,11 +639,13 @@
 					<table class="w-full min-w-[980px] border-collapse text-sm">
 						<thead>
 							<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
-								<th class="w-36 border-r border-[#bbb] px-2 py-1.5 font-bold">Category</th>
-								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
-								<th class="w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
-								<th class="w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
-								<th class="w-64 px-2 py-1.5 font-bold">Tools</th>
+								<th class="w-36 min-w-36 border-r border-[#bbb] px-2 py-1.5 font-bold">Category</th>
+								<th class="w-full border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
+								<th class="w-40 min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold"
+									>Contributor</th
+								>
+								<th class="w-32 min-w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
+								<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -609,7 +689,7 @@
 									<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
 										>{formatDate(result.created_at)}</td
 									>
-									<td class="px-2 py-2">
+									<td class="px-2 py-2 [overflow-wrap:anywhere]">
 										{#if result.tool_reference_id}
 											<a
 												href={resolve(`/references/#reference-${result.tool_reference_id}`)}
@@ -835,13 +915,17 @@
 						<table class="w-full min-w-[850px] border-collapse text-sm">
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
-									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
+									<th class="w-full border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
 									{#if data.families.length}
-										<th class="w-24 border-r border-[#bbb] px-2 py-1.5 font-bold">Family</th>
+										<th class="w-24 min-w-24 border-r border-[#bbb] px-2 py-1.5 font-bold"
+											>Family</th
+										>
 									{/if}
-									<th class="w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
-									<th class="w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
-									<th class="w-64 px-2 py-1.5 font-bold">Tools</th>
+									<th class="w-40 min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold"
+										>Contributor</th
+									>
+									<th class="w-32 min-w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
+									<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -895,7 +979,7 @@
 										<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
 											>{formatDate(submission.created_at)}</td
 										>
-										<td class="px-2 py-2 text-sm">
+										<td class="px-2 py-2 text-sm [overflow-wrap:anywhere]">
 											{#if submission.tool_reference_id}
 												<a
 													href={resolve(`/references/#reference-${submission.tool_reference_id}`)}
@@ -996,13 +1080,21 @@
 						<table class="w-full min-w-[1480px] border-collapse text-sm">
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
-									<th class="w-32 border-r border-[#bbb] px-3 py-2 font-bold">Category</th>
-									<th class="w-32 border-r border-[#bbb] px-3 py-2 font-bold">Lower radius</th>
-									<th class="w-32 border-r border-[#bbb] px-3 py-2 font-bold">Upper radius</th>
-									<th class="w-28 border-r border-[#bbb] px-3 py-2 font-bold">Type</th>
-									<th class="w-40 border-r border-[#bbb] px-3 py-2 font-bold">Researcher</th>
-									<th class="w-64 border-r border-[#bbb] px-3 py-2 font-bold">Tools used</th>
-									<th class="w-32 border-r border-[#bbb] px-3 py-2 font-bold">Date</th>
+									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold">Category</th>
+									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold"
+										>Lower radius</th
+									>
+									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold"
+										>Upper radius</th
+									>
+									<th class="w-28 min-w-28 border-r border-[#bbb] px-3 py-2 font-bold">Type</th>
+									<th class="w-40 min-w-40 border-r border-[#bbb] px-3 py-2 font-bold"
+										>Researcher</th
+									>
+									<th class="w-64 min-w-64 border-r border-[#bbb] px-3 py-2 font-bold"
+										>Tools used</th
+									>
+									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold">Date</th>
 									<th class="w-[28rem] min-w-[28rem] px-3 py-2 font-bold">Notes</th>
 								</tr>
 							</thead>

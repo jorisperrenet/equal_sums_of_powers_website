@@ -19,6 +19,7 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
 		"db:migrate:local": "wrangler d1 migrations apply manifold --local",
+		"db:pull": "sh scripts/pull-production-db.sh",
 		"db:migrate:remote": "wrangler d1 migrations apply manifold --remote",
 		"deploy": "npm run build && wrangler deploy"
 	},

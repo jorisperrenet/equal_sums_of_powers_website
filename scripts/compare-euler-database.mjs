@@ -72,6 +72,8 @@ function parseReference(text, categories) {
 			const leftSum = left.reduce((sum, value) => sum + value ** exponent, 0n);
 			const rightSum = right.reduce((sum, value) => sum + value ** exponent, 0n);
 			if (leftSum !== rightSum) throw new Error('power sums are unequal');
+			// (6, 1, 7; 7 ∤ a) only holds solutions whose lone term is not divisible by 7.
+			if (category.id === '6-1-7-coprime-7' && left[0] % 7n === 0n) continue;
 			entries.push({
 				categoryId: category.id,
 				key: normalizedKey(left, right),
@@ -94,13 +96,20 @@ async function readSource(location) {
 }
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), 'manifold-euler-'));
-const database = join(temporaryDirectory, 'manifold.sqlite');
+// COMPARE_DATABASE=<file.sqlite> compares against an existing copy (for example
+// a read-only export of production) instead of a database built from migrations.
+const existingDatabase = process.env.COMPARE_DATABASE;
+const database = existingDatabase
+	? resolve(existingDatabase)
+	: join(temporaryDirectory, 'manifold.sqlite');
 
 try {
-	for (const filename of readdirSync(join(root, 'migrations'))
-		.filter((name) => name.endsWith('.sql'))
-		.sort()) {
-		sqlite(database, readFileSync(join(root, 'migrations', filename), 'utf8'));
+	if (!existingDatabase) {
+		for (const filename of readdirSync(join(root, 'migrations'))
+			.filter((name) => name.endsWith('.sql'))
+			.sort()) {
+			sqlite(database, readFileSync(join(root, 'migrations', filename), 'utf8'));
+		}
 	}
 
 	const categories = new Map();
