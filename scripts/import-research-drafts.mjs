@@ -39,8 +39,10 @@ if (!folder || !author || !['note', 'news', 'problem'].includes(kind)) {
 	process.exit(1);
 }
 
-// D1 refuses statements of 100 KB or more.
-const STATEMENT_LIMIT = 95_000;
+// D1 refuses statements of 100 KB or more, so a long text is stored in pieces:
+// the revision is inserted with the first piece and the rest is appended.
+const PIECE = 25_000;
+const BODY_LIMIT = 200_000;
 const quote = (text) => `'${String(text).replaceAll("'", "''")}'`;
 const statements = [];
 const loaded = [];
@@ -69,16 +71,24 @@ for (const name of readdirSync(folder)
 	const body = bodyPart.trim();
 	const post = `(SELECT id FROM posts WHERE slug = ${quote(slug)})`;
 	const newest = `(SELECT MAX(id) FROM post_revisions WHERE post_id = ${post})`;
-	const revision = `INSERT INTO post_revisions (post_id, editor_id, author_name, title, body, sources, further, comment)
-		 SELECT id, NULL, ${quote(author.slice(0, 80))}, ${quote(meta.title)}, ${quote(body)}, ${quote(sources.trim())}, ${quote(further.trim())}, ${quote(comment.slice(0, 300))} FROM posts WHERE slug = ${quote(slug)};`;
-	if (Buffer.byteLength(revision) > STATEMENT_LIMIT) {
-		console.error(`Skipped ${name}: too long for one database statement.`);
+	if (body.length > BODY_LIMIT || sources.length > PIECE || further.length > PIECE) {
+		console.error(`Skipped ${name}: longer than the site allows.`);
 		continue;
 	}
+	const pieces = [];
+	for (let at = 0; at < body.length; at += PIECE) pieces.push(body.slice(at, at + PIECE));
+	const revision = `INSERT INTO post_revisions (post_id, editor_id, author_name, title, body, sources, further, comment)
+		 SELECT id, NULL, ${quote(author.slice(0, 80))}, ${quote(meta.title)}, ${quote(pieces[0] ?? '')}, ${quote(sources.trim())}, ${quote(further.trim())}, ${quote(comment.slice(0, 300))} FROM posts WHERE slug = ${quote(slug)};`;
+	const appended = pieces
+		.slice(1)
+		.map(
+			(piece) => `UPDATE post_revisions SET body = body || ${quote(piece)} WHERE id = ${newest};`
+		);
 	statements.push(
 		`INSERT OR IGNORE INTO posts (slug, kind, state, problem_status, submitted_by, published_at)
 		 VALUES (${quote(slug)}, ${quote(kind)}, ${publish ? "'published'" : "'draft'"}, ${kind === 'problem' ? "'open'" : 'NULL'}, ${meta.asked_by ? quote(meta.asked_by.slice(0, 80)) : 'NULL'}, ${publish ? 'CURRENT_TIMESTAMP' : 'NULL'});`,
 		revision,
+		...appended,
 		// Unchanged text: drop the revision just added, so the history stays meaningful.
 		`DELETE FROM post_revisions WHERE id = ${newest} AND EXISTS (
 		   SELECT 1 FROM posts p JOIN post_revisions c ON c.id = p.current_revision_id

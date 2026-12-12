@@ -25,12 +25,12 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 	];
 	// Last-modified dates are known for research pages only (their latest revision).
 	const modified = new Map<string, string>();
-	for (const { id, exponent, submission_count } of rows.results) {
+	for (const { id, exponent } of rows.results) {
 		const path = `https://powersums.jorisperrenet.com/${exponent}${exponent === 1 ? 'st' : exponent === 2 ? 'nd' : exponent === 3 ? 'rd' : 'th'}-powers/${id}/`;
-		const pages = Math.max(1, Math.ceil(Number(submission_count) / 100));
-		for (let page = 1; page <= pages; page += 1) {
-			urls.push(page === 1 ? path : `${path}?page=${page}`);
-		}
+		// Only the first page of a category is listed. Its later pages (?page=N) are
+		// reached through the paging links; listing hundreds of them here made search
+		// engines spend their visits on near-identical lists.
+		urls.push(path);
 	}
 	// Research posts change without bumping site_version, so they are read live.
 	if (db) {

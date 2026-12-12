@@ -213,3 +213,44 @@
 	outline: 2px solid #8a6d1f;
 	outline-offset: 3px;
 }
+
+/* "copy" after a heading: copies that section as Markdown. Shown like the § link. */
+.prose-research .heading-copy {
+	margin-left: 0.5em;
+	border: 1px solid #b9b9b4;
+	background: #fff;
+	color: #555;
+	font:
+		600 0.65rem/1 system-ui,
+		sans-serif;
+	letter-spacing: 0;
+	text-transform: none;
+	padding: 0.2rem 0.35rem;
+	vertical-align: middle;
+	cursor: pointer;
+	opacity: 0;
+}
+.prose-research :is(h2, h3, h4, h5, h6):hover .heading-copy,
+.prose-research .heading-copy:focus-visible {
+	opacity: 1;
+}
+@media (hover: none) {
+	.prose-research .heading-copy {
+		opacity: 0.7;
+	}
+}
+/* Printing (and "Save as PDF"): only the article, no buttons or sidebars. */
+@media print {
+	.copy-button,
+	.heading-anchor,
+	.heading-copy,
+	aside,
+	header,
+	footer,
+	details {
+		display: none !important;
+	}
+	.prose-research .table-scroll {
+		overflow: visible;
+	}
+}

@@ -173,6 +173,19 @@
 				<nav aria-label="Contents">{@render contentsList()}</nav>
 			</details>
 		{/if}
+		<!-- The copy and export box is in the sidebar, which comes last on narrow screens. -->
+		<p class="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm lg:hidden print:hidden">
+			<button
+				type="button"
+				data-copy-source="{resolve(`/research/${slug}/`)}source.md"
+				class="cursor-pointer text-[#0645ad] hover:underline">Copy article</button
+			>
+			<a
+				href="{resolve(`/research/${slug}/`)}source.md?download=1"
+				download="{slug}.md"
+				class="text-[#0645ad] hover:underline">Download .md</a
+			>
+		</p>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 		<div class="prose-research">{@html data.html}</div>
 
@@ -275,6 +288,34 @@
 					>History ({data.revisionCount}
 					{data.revisionCount === 1 ? 'revision' : 'revisions'})</a
 				>
+			</p>
+		</div>
+		<div class="border border-[#aaa] bg-white p-3 print:hidden">
+			<p class="text-xs font-bold tracking-wider text-[#555] uppercase">Copy or export</p>
+			<p class="mt-1 text-xs text-[#666]">As Markdown, with the formulas in LaTeX.</p>
+			<div class="mt-2 flex flex-wrap gap-2">
+				<button
+					type="button"
+					data-copy-source="{resolve(`/research/${slug}/`)}source.md"
+					class="cursor-pointer border border-[#777] bg-[#f5f5f2] px-2 py-1 hover:bg-[#e9e9e4]"
+					>Copy article</button
+				>
+				<a
+					href="{resolve(`/research/${slug}/`)}source.md?download=1"
+					download="{slug}.md"
+					class="border border-[#777] bg-[#f5f5f2] px-2 py-1 text-[#202020] hover:bg-[#e9e9e4]"
+					>Download .md</a
+				>
+				<button
+					type="button"
+					onclick={() => window.print()}
+					class="cursor-pointer border border-[#777] bg-[#f5f5f2] px-2 py-1 hover:bg-[#e9e9e4]"
+					>Print / PDF</button
+				>
+			</div>
+			<p class="mt-2 text-xs text-[#666]">
+				To copy one section, use “copy” next to its heading. Selecting text and copying it also
+				gives LaTeX.
 			</p>
 		</div>
 		{#if data.editor}

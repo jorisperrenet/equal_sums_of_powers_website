@@ -4,6 +4,7 @@ import type StateBlock from 'markdown-it/lib/rules_block/state_block.mjs';
 import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs';
 import type Token from 'markdown-it/lib/token.mjs';
 import katex from 'katex';
+import { slugify } from './heading-ids';
 
 // Markdown for research posts. Raw HTML is disabled, so the output contains
 // only what markdown-it and KaTeX generate; link targets are limited to
@@ -95,14 +96,6 @@ function hoverNote(state: StateInline, silent: boolean): boolean {
 	}
 	state.pos = end + 1;
 	return true;
-}
-
-function slugify(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 60);
 }
 
 // `html` is the heading rendered inline (formulas included), for tables of contents.
@@ -271,8 +264,11 @@ function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
 	// Each heading ends with a link to itself, so that a section can be shared.
 	md.renderer.rules.heading_close = (tokens, index, options, _env, self) => {
 		const id = tokens[index - 2]?.meta?.id;
+		const safe = md.utils.escapeHtml(String(id));
+		// After the link, a button that copies the section's Markdown (see copy-buttons.ts).
 		const anchor = id
-			? ` <a class="heading-anchor" href="#${md.utils.escapeHtml(String(id))}" aria-label="Link to this section" title="Link to this section">§</a>`
+			? ` <a class="heading-anchor" href="#${safe}" aria-label="Link to this section" title="Link to this section">§</a>` +
+				`<button type="button" class="heading-copy" data-section="${safe}" aria-label="Copy this section as Markdown" title="Copy this section as Markdown">copy</button>`
 			: '';
 		return `${anchor}${self.renderToken(tokens, index, options)}`;
 	};

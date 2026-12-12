@@ -15,6 +15,10 @@ type ListRow = {
 	edited_at: string;
 	excerpt: string;
 	revisions: number;
+	// Open problems stated in the text (it labels each one "**Open problem"),
+	// and whether the text ends with an "Open questions" index to link to.
+	open_problems: number;
+	has_open_index: number;
 };
 
 // Posts are grouped by the power they are about: the exponent of their
@@ -45,7 +49,9 @@ export const load: PageServerLoad = async ({ platform, cookies }) => {
 			.prepare(
 				`SELECT p.id, p.slug, p.kind, p.state, p.problem_status, p.submitted_by, p.published_at,
 				        p.created_at, r.title, r.created_at AS edited_at, substr(r.body, 1, 2000) AS excerpt,
-				        (SELECT COUNT(*) FROM post_revisions x WHERE x.post_id = p.id) AS revisions
+				        (SELECT COUNT(*) FROM post_revisions x WHERE x.post_id = p.id) AS revisions,
+				        (length(r.body) - length(replace(r.body, '**Open problem', ''))) / 14 AS open_problems,
+				        instr(r.body, '## Open questions') > 0 AS has_open_index
 				 FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
 				 WHERE ${visible}
 				 ORDER BY COALESCE(p.published_at, p.created_at) DESC

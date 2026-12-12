@@ -143,6 +143,18 @@
 										class="font-bold text-[#0645ad] hover:underline">{@html post.titleHtml}</a
 									>{@render badge(post.state)}
 									<p class="mt-0.5 text-sm leading-5 text-[#555]">{@html post.excerpt}</p>
+									{#if post.open_problems > 0}
+										<p class="mt-0.5 text-xs">
+											<a
+												href="{resolve(`/research/${post.slug}/`)}{post.has_open_index
+													? '#open-questions'
+													: ''}"
+												class="text-[#7a5d12] hover:underline"
+												>{post.open_problems} open
+												{post.open_problems === 1 ? 'question' : 'questions'} stated in this note →</a
+											>
+										</p>
+									{/if}
 								</li>
 							{/each}
 						</ul>

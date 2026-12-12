@@ -6,17 +6,20 @@
 </script>
 
 <svelte:head>
-	<title>References and Search Tools — Equal Sums of Powers</title>
+	<title>Papers, tables and programs on equal sums of like powers — References</title>
 	<meta
 		name="description"
-		content="Sources, programs, databases, and background material cited by the machine-verified Equal Sums of Powers archive."
+		content="The papers, solution tables, databases and search programs behind the archive of equal sums of like powers: Lander–Parkin–Selfridge, Elkies, Ekl, Resta–Meyrignac, Tomita, Piezas, Meyrignac's EulerNet and more, each with a link."
 	/>
 	<link rel="canonical" href="https://powersums.jorisperrenet.com/references/" />
 	<meta name="robots" content="index,follow" />
-	<meta property="og:title" content="References and Search Tools — Equal Sums of Powers" />
+	<meta
+		property="og:title"
+		content="Papers, tables and programs on equal sums of like powers — References"
+	/>
 	<meta
 		property="og:description"
-		content="Sources, programs, databases, and background material cited by the machine-verified Equal Sums of Powers archive."
+		content="The papers, solution tables, databases and search programs behind the archive of equal sums of like powers: Lander–Parkin–Selfridge, Elkies, Ekl, Resta–Meyrignac, Tomita, Piezas, Meyrignac's EulerNet and more, each with a link."
 	/>
 	<meta property="og:url" content="https://powersums.jorisperrenet.com/references/" />
 	<meta property="og:site_name" content="Equal Sums of Powers" />
