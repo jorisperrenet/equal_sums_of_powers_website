@@ -676,10 +676,10 @@
 							decades (see the table); sixth powers were the only one missing.
 						</p>
 						<p>
-							Jean-Charles Meyrignac's distributed search began in 1999, and Resta and Meyrignac
-							(2002) showed that no solution has largest term below 730,000. Pearson's largest term,
-							32,673,727, is about 45 times that bound. He wrote the search code with AI agents
-							(Claude Fable 5.2).
+							Jean-Charles Meyrignac's distributed search began in 1999; by 2002 it had found no
+							solution with largest term below 730,000, as Resta and Meyrignac report. Pearson's
+							largest term, 32,673,727, is about 45 times that. He wrote the search code with AI
+							agents (Claude Fable 5.2).
 						</p>
 						<p class="flex flex-wrap gap-x-4 gap-y-1">
 							<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
