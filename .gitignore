@@ -27,3 +27,6 @@ backup-*.sql
 
 # Local research corpus (third-party material, never published)
 .research/
+
+# Private editor access token (never commit)
+.editor-token
