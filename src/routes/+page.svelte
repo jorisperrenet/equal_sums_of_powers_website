@@ -199,6 +199,8 @@
 	}
 
 	function formatDate(value: string) {
+		// 0001-01-01 is the unknown-date sentinel used by imported records.
+		if (value.startsWith('0001-')) return 'Unknown';
 		return new Intl.DateTimeFormat('en-GB', {
 			day: '2-digit',
 			month: 'short',
