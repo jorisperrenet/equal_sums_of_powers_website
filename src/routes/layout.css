@@ -12,3 +12,24 @@ html {
 body {
 	margin: 0;
 }
+
+/* Hover notes (see src/lib/hover-notes.ts). */
+.hover-note {
+	border-bottom: 1px dotted #7a5d12;
+	cursor: help;
+}
+.hover-note:focus-visible {
+	outline: 2px solid #7a5d12;
+	outline-offset: 2px;
+}
+.hover-note-tip {
+	position: fixed;
+	z-index: 50;
+	max-width: min(22rem, calc(100vw - 16px));
+	padding: 0.4em 0.6em;
+	background: #202020;
+	color: #fff;
+	font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+	font-size: 0.8rem;
+	line-height: 1.4;
+}

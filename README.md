@@ -54,3 +54,60 @@ npm run check
 npm test
 npm run lint
 ```
+
+## Research section
+
+`/research/` holds notes on the theory, news posts and open problems, written in Markdown (with
+`$…$` formulas) by invited editors. Every save is a revision, and each page has a public history.
+Anyone can submit an open problem; it appears after an editor approves it.
+
+Editors sign in with an access token. Only a hash of the token is stored.
+
+```sh
+npm run editor -- create "Name"            # local database
+npm run editor -- create "Name" --remote   # production
+npm run editor -- revoke "Name" --remote
+npm run editor -- list --remote
+```
+
+The token is printed once; send it to the editor privately. Notes must list their sources and
+credits before they can be published.
+
+### Importing pages from Markdown files
+
+Pages can also be written as Markdown files and loaded in bulk, for a first set of pages or for corrections to many
+pages at once:
+
+```sh
+npm run research:import -- drafts/ --author "Name" --comment "What changed"            # local database
+npm run research:import -- drafts/ --author "Name" --comment "What changed" --remote   # production
+```
+
+Each file starts with a front matter block (`title`, `slug`, optionally `categories` and, for problems, `asked_by`),
+followed by the text and the optional sections `===SOURCES===` and `===FURTHER===`. A new page is created as a draft
+(`--publish` publishes it); an existing page keeps its state and gets a new revision in its history; a file that
+matches the page's current text changes nothing. `--kind news` or `--kind problem` sets the kind of new pages.
+
+### Search engines
+
+Research pages carry article data, breadcrumbs and a last-modified date in the sitemap; archive categories are marked
+as datasets with their CSV download; every identity also has a plain-text form (`422481^4 = …; terms 422481, …`) for
+search engines and screen readers. When a page is published or edited, or results are added, the site notifies the
+search engines that take part in IndexNow (Bing and others; Google does not) from `src/lib/server/indexnow.ts`. The
+key file in `static/` is public by design and must stay in place.
+
+### Notifications
+
+Every change sends an email to the site owner: a research page created, edited, published, unpublished or restored, a
+file attached or removed, an open problem submitted, and results or search claims added to the archive
+(`src/lib/server/notify.ts`). Editors are not emailed. Sending happens after the response; if it fails, the change
+still goes through and the error is logged.
+
+Setup, once:
+
+1. In the Cloudflare dashboard, enable Email Routing for `jorisperrenet.com` and add and verify the address that
+   should receive the notifications as a destination address.
+2. Store that address as a secret (it is not in the repository): `npx wrangler secret put NOTIFY_TO`.
+3. Deploy. The sender is `NOTIFY_FROM` in `wrangler.jsonc`.
+
+Without the secret nothing is sent.

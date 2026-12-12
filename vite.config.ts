@@ -15,6 +15,8 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	],
+	// Modules built into the Workers runtime (used for notification email).
+	build: { rollupOptions: { external: [/^cloudflare:/] } },
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

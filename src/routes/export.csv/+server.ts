@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { ELLIPTIC_FAMILY_CATEGORY, formatFamilies, isFamilyLabel } from '$lib/elliptic-family';
 import { formatIdentity, type IdentityShape } from '$lib/identity';
 import { createQueryCache } from '$lib/server/cache';
+import { REFERENCE_LINK_ORDER, foldReferences, type ReferenceLink } from '$lib/row-references';
 
 type CategoryRow = IdentityShape & {
 	id: string;
@@ -10,13 +11,19 @@ type CategoryRow = IdentityShape & {
 };
 
 type ExportRow = {
+	id: string;
 	left_terms: string;
 	right_terms: string;
 	username: string;
 	discovered_at: string;
 	tool_name: string | null;
-	tool_url: string | null;
 	family_k: string | null;
+};
+
+type ResourceRow = {
+	id: number;
+	title: string;
+	url: string;
 };
 
 function csvCell(value: string) {
@@ -63,30 +70,49 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 	const [familyCondition, familyBindings] =
 		family === null ? ['', []] : ['AND s.family_k IS NOT NULL AND s.family_k = ?', [family]];
 	const cached = createQueryCache(platform, url.origin);
-	const results = await cached(`export/${category.id}/${sort}${family ? `/k=${family}` : ''}`, () =>
-		db
-			.prepare(
-				`SELECT s.left_terms, s.right_terms, contributor.name AS username,
-			 s.discovered_at, COALESCE(tool.title, s.tool_text) AS tool_name,
-			 tool.url AS tool_url, s.family_k
-			 FROM submissions s
-			 JOIN contributors contributor ON contributor.id = s.contributor_id
-			 LEFT JOIN submission_resources str
-			   ON str.submission_id = s.id AND str.role = 'tool'
-			 LEFT JOIN resources tool ON tool.id = str.resource_id
-			 WHERE s.category_id = ? ${familyCondition} ORDER BY ${order}`
-			)
-			.bind(category.id, ...familyBindings)
-			.all<ExportRow>()
+	// Like the leaderboard page: one row per reference link, folded afterwards,
+	// with the titles taken from the reference list instead of a join per row.
+	const results = await cached(
+		`export/${category.id}/${sort}${family ? `/k=${family}` : ''}`,
+		async () => {
+			const joined = await db
+				.prepare(
+					`SELECT s.id, s.left_terms, s.right_terms, contributor.name AS username,
+				 s.discovered_at, s.tool_text AS tool_name, s.family_k,
+				 str.resource_id AS reference_id, str.role AS reference_role
+				 FROM submissions s
+				 JOIN contributors contributor ON contributor.id = s.contributor_id
+				 LEFT JOIN submission_resources str ON str.submission_id = s.id
+				 WHERE s.category_id = ? ${familyCondition} ORDER BY ${order}, ${REFERENCE_LINK_ORDER}`
+				)
+				.bind(category.id, ...familyBindings)
+				.all<ExportRow & ReferenceLink>();
+			return { results: foldReferences(joined.results) };
+		}
 	);
+	// The same query and cache entry as the reference list of the pages.
+	const references = await cached('references', () =>
+		db.prepare(`SELECT id, title, url FROM resources ORDER BY id ASC`).all<ResourceRow>()
+	);
+	const referenceById = new Map(references.results.map((reference) => [reference.id, reference]));
+	const cite = (id: number) => {
+		const reference = referenceById.get(id);
+		return reference ? `${reference.title || 'Tool / source'} — ${reference.url}` : '';
+	};
 
 	const rows = [
 		csvRow(['Identity', ...(hasFamilies ? ['Family'] : []), 'Contributor', 'Date', 'Tools/Source'])
 	];
 	for (const result of results.results) {
-		const tool = result.tool_url
-			? `${result.tool_name || 'Tool / source'} — ${result.tool_url}`
-			: (result.tool_name ?? '');
+		// Tools first (or the free-text tool when there is no tool reference), then sources.
+		const tool = [
+			...(result.tool_reference_ids.length > 0
+				? result.tool_reference_ids.map(cite)
+				: [result.tool_name ?? '']),
+			...result.source_reference_ids.map(cite)
+		]
+			.filter(Boolean)
+			.join('; ');
 		rows.push(
 			csvRow([
 				formatIdentity(result.left_terms, result.right_terms, category),

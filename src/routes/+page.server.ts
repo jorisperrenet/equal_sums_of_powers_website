@@ -1,5 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
+import { indexNow } from '$lib/server/indexnow';
+import { notify } from '$lib/server/notify';
 import {
 	ELLIPTIC_FAMILY_CATEGORY,
 	EQUAL_TERMS_FAMILY,
@@ -7,8 +9,16 @@ import {
 	formatFamilies
 } from '$lib/elliptic-family';
 import { categoryCondition } from '$lib/category-conditions';
+import { categorySearchDescription, categorySearchTitle } from '$lib/category-seo';
 import { identityKey } from '$lib/identity';
 import { createQueryCache } from '$lib/server/cache';
+import {
+	REFERENCE_LINK_ORDER,
+	foldReferences,
+	type ReferenceLink,
+	type RowReferences
+} from '$lib/row-references';
+import { loadPostsForCategory } from '$lib/server/research';
 import { parseAndVerify, type CategoryShape } from '$lib/server/equations';
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
 import { serializeTerms } from '$lib/terms';
@@ -48,12 +58,18 @@ type SubmissionRow = {
 	username: string;
 	left_terms: string;
 	right_terms: string;
+	// Free-text tool description, shown when the row has no tool reference.
 	tool_name: string | null;
-	tool_url: string | null;
-	tool_reference_id: number | null;
 	created_at: string;
+	date_note: string | null;
 	family_k: string | null;
-};
+} & RowReferences;
+
+// A row as the queries return it: once per reference link, before folding.
+type JoinedRow<T> = Omit<T, keyof RowReferences> & ReferenceLink;
+
+// The same number as in the trigger search_claims_maximum_rows (migration 0049).
+const SEARCH_CLAIM_LIMIT = 500;
 
 type RecentSubmissionRow = SubmissionRow & {
 	exponent: number;
@@ -156,31 +172,6 @@ function categoryHeading(category: CategoryRow) {
 	return `Equal Sums of ${power} Powers (${category.left_count} vs ${category.right_count})`;
 }
 
-function categoryDescription(
-	category: CategoryRow,
-	page: number,
-	pageSize: number,
-	selectedCount: number
-) {
-	const start = (page - 1) * pageSize + 1;
-	const end = Math.min(page * pageSize, selectedCount);
-	const amount =
-		page === 1 && end === selectedCount
-			? `${selectedCount} machine-verified`
-			: `machine-verified identities ${start}–${end} of ${selectedCount}`;
-	const details = 'including every integer term, contributor, discovery date, and search method';
-	const power = powerName(category.exponent, false);
-	if (category.format === 'target') {
-		return `Browse ${amount} ${power}-power integer-target solutions, ${details}.`;
-	}
-	if (category.format === 'near_miss') {
-		return `Browse ${amount} ${power}-power near misses (${category.left_count} vs ${category.right_count}, ±1), ${details}.`;
-	}
-	const condition = categoryCondition(category.id);
-	const restriction = condition ? ` with the ${condition.phrase}` : '';
-	return `Browse ${amount} equal sums of ${power} powers (${category.left_count} vs ${category.right_count})${restriction}, ${details}.`;
-}
-
 function validateUsername(username: string) {
 	if (username.length < 2 || username.length > 32) {
 		return 'Use a username between 2 and 32 characters.';
@@ -239,6 +230,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			categories: [],
 			submissions: [],
 			searchClaims: [],
+			researchPosts: [],
 			recentResults: [],
 			references: [],
 			targetCoverage: [],
@@ -401,21 +393,22 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					[...startBindings(start), pageSize]
 				]
 			: [`ORDER BY ${submissionOrder('')} LIMIT ? OFFSET ?`, [pageSize, (page - 1) * pageSize]];
-		return db
+		const joined = await db
 			.prepare(
 				`SELECT s.id, s.category_id, contributor.name AS username, s.left_terms, s.right_terms,
-				 COALESCE(tool.title, s.tool_text) AS tool_name,
-				 tool.url AS tool_url,
-				 tool.id AS tool_reference_id,
-				 s.discovered_at AS created_at, s.family_k
+				 s.tool_text AS tool_name,
+				 s.discovered_at AS created_at, s.date_note, s.family_k,
+				 str.resource_id AS reference_id, str.role AS reference_role
 				 FROM (SELECT * FROM submissions WHERE category_id = ? ${familyCondition} ${selection}) s
 				 JOIN contributors contributor ON contributor.id = s.contributor_id
-				 LEFT JOIN submission_resources str ON str.submission_id = s.id AND str.role = 'tool'
-				 LEFT JOIN resources tool ON tool.id = str.resource_id
-				 ORDER BY ${submissionOrder('s.')}`
+				 LEFT JOIN submission_resources str ON str.submission_id = s.id
+				 ORDER BY ${submissionOrder('s.')}, ${REFERENCE_LINK_ORDER}`
 			)
 			.bind(selectedCategory, ...familyBindings, ...bindings)
-			.all<SubmissionRow>();
+			.all<JoinedRow<SubmissionRow>>();
+		// One row per reference link of the page's rows (an index lookup per
+		// row, no join to resources: titles come from the cached reference list).
+		return { results: foldReferences(joined.results) };
 	};
 	// The recent-results view never renders the leaderboard table.
 	const submissions = showRecent
@@ -432,33 +425,32 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					 JOIN contributors contributor ON contributor.id = c.contributor_id
 					 LEFT JOIN search_claim_resources cr ON cr.search_claim_id = c.id
 					 LEFT JOIN resources r ON r.id = cr.resource_id
-						 ORDER BY c.created_at DESC LIMIT 20`
+						 ORDER BY c.created_at DESC LIMIT ${SEARCH_CLAIM_LIMIT}`
 					)
 					.all<SearchClaimRow>()
 			)
 		: { results: [] as SearchClaimRow[] };
 	const recentResults = showRecent
-		? await cached('home/recent', () =>
-				db
+		? await cached('home/recent', async () => {
+				const joined = await db
 					.prepare(
 						`SELECT s.id, s.category_id, contributor.name AS username,
 					 s.left_terms, s.right_terms,
-					 COALESCE(tool.title, s.tool_text) AS tool_name,
-					 tool.url AS tool_url, tool.id AS tool_reference_id,
-					 s.discovered_at AS created_at,
+					 s.tool_text AS tool_name,
+					 s.discovered_at AS created_at, s.date_note,
 					 category.exponent, category.left_count, category.right_count,
-					 category.format, category.notation
+					 category.format, category.notation,
+					 str.resource_id AS reference_id, str.role AS reference_role
 					 FROM (SELECT * FROM submissions
 					       ORDER BY discovered_at DESC, id DESC LIMIT 20) s
 					 JOIN contributors contributor ON contributor.id = s.contributor_id
 					 JOIN categories category ON category.id = s.category_id
-					 LEFT JOIN submission_resources str
-					   ON str.submission_id = s.id AND str.role = 'tool'
-					 LEFT JOIN resources tool ON tool.id = str.resource_id
-					 ORDER BY s.discovered_at DESC, s.id DESC`
+					 LEFT JOIN submission_resources str ON str.submission_id = s.id
+					 ORDER BY s.discovered_at DESC, s.id DESC, ${REFERENCE_LINK_ORDER}`
 					)
-					.all<RecentSubmissionRow>()
-			)
+					.all<JoinedRow<RecentSubmissionRow>>();
+				return { results: foldReferences(joined.results) };
+			})
 		: { results: [] as RecentSubmissionRow[] };
 	// Only the references page shows citation counts; here the list feeds the
 	// reference numbering and the datalist, so the counting subqueries are skipped.
@@ -490,12 +482,22 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const familySuffix = familyFilter === null ? '' : ` — ${formatFamilies(familyFilter)}`;
 	const metaTitle =
 		!showRecent && selectedCategoryRow
-			? `${heading}${familySuffix} — Verified Results${pageSuffix}`
+			? `${categorySearchTitle(
+					selectedCategoryRow,
+					selectedCount,
+					categoryCondition(selectedCategoryRow.id)?.phrase
+				)}${familySuffix}${pageSuffix}`
 			: 'Equal Sums of Powers — Verified Identities & Search Results';
 	const metaDescription =
 		!showRecent && selectedCategoryRow
 			? selectedCategory !== ELLIPTIC_FAMILY_CATEGORY
-				? categoryDescription(selectedCategoryRow, page, pageSize, selectedCount)
+				? categorySearchDescription(
+						selectedCategoryRow,
+						selectedCount,
+						page,
+						pageSize,
+						categoryCondition(selectedCategoryRow.id)?.phrase
+					)
 				: `Browse ${filteredCount} machine-verified solutions of a⁴ + b⁴ + c⁴ + d⁴ = e⁴ ${
 						familyFilter === null
 							? 'with e = a + k³(b + c + d) for rational k or with two equal terms'
@@ -509,6 +511,9 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		categories,
 		submissions: submissions.results,
 		searchClaims: searchClaims.results,
+		// Research notes and open problems tagged with this category. Read live:
+		// posts change without bumping the site version that keys the cache.
+		researchPosts: showRecent ? [] : await loadPostsForCategory(db, selectedCategory),
 		recentResults: recentResults.results,
 		references: references.results,
 		targetCoverage: targetCoverage.results,
@@ -536,7 +541,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 };
 
 export const actions: Actions = {
-	submitIdentity: async ({ request, platform }) => {
+	submitIdentity: async (event) => {
+		const { request, platform } = event;
 		const db = platform?.env.DB;
 		if (!db)
 			return fail(503, {
@@ -780,6 +786,17 @@ export const actions: Actions = {
 			throw error;
 		}
 
+		notify(event, {
+			subject: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} added to (${category.id.replaceAll('-', ',')})`,
+			by: `${username} (visitor)`,
+			path: '/',
+			details: [
+				resultToolName && `Tool: ${resultToolName} ${resultToolUrl}`,
+				...equationLines.slice(0, 20).map((line) => line.slice(0, 300))
+			]
+		});
+		indexNow(event, ['/', categoryPath(category)]);
+
 		return {
 			kind: 'identity' as const,
 			success: true,
@@ -790,7 +807,8 @@ export const actions: Actions = {
 		};
 	},
 
-	claimSearch: async ({ request, platform }) => {
+	claimSearch: async (event) => {
+		const { request, platform } = event;
 		const db = platform?.env.DB;
 		if (!db) {
 			return fail(503, {
@@ -862,10 +880,10 @@ export const actions: Actions = {
 		const claimCount = await db
 			.prepare('SELECT COUNT(*) AS count FROM search_claims')
 			.first<{ count: number }>();
-		if (Number(claimCount?.count ?? 0) >= 20) {
+		if (Number(claimCount?.count ?? 0) >= SEARCH_CLAIM_LIMIT) {
 			return fail(409, {
 				...claimValues,
-				message: 'The search coverage archive has reached its limit of 20 claims.'
+				message: `The search coverage archive has reached its limit of ${SEARCH_CLAIM_LIMIT} claims.`
 			});
 		}
 
@@ -911,7 +929,7 @@ export const actions: Actions = {
 			if (error instanceof Error && /search coverage limit reached/i.test(error.message)) {
 				return fail(409, {
 					...claimValues,
-					message: 'The search coverage archive has reached its limit of 20 claims.'
+					message: `The search coverage archive has reached its limit of ${SEARCH_CLAIM_LIMIT} claims.`
 				});
 			}
 			if (error instanceof Error && /unique/i.test(error.message)) {
@@ -919,6 +937,17 @@ export const actions: Actions = {
 			}
 			throw error;
 		}
+
+		notify(event, {
+			subject: `Search claim on (${categoryId.replaceAll('-', ',')})`,
+			by: `${username} (visitor)`,
+			path: '/',
+			details: [
+				`Range: ${normalizedLowerRadius} to ${normalizedUpperRadius} (${searchType})`,
+				toolName && `Tool: ${toolName} ${toolUrl}`,
+				comment && `Comment: ${comment.slice(0, 500)}`
+			]
+		});
 
 		return {
 			kind: 'claim' as const,

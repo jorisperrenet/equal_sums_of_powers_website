@@ -16,6 +16,10 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	// Change notifications to the site owner (see README, "Notifications").
+	// The recipient is the secret NOTIFY_TO and is not stored here.
+	"send_email": [{ "name": "NOTIFY_EMAIL" }],
+	"vars": { "NOTIFY_FROM": "notifications@jorisperrenet.com" },
 	"workers_dev": true,
 	"preview_urls": true
 }

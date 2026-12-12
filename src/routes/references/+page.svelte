@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import SiteHeader from '$lib/components/SiteHeader.svelte';
+	import { referenceHost, referenceTitleParts } from '$lib/reference-title';
 
 	let { data } = $props();
 </script>
@@ -22,32 +23,7 @@
 </svelte:head>
 
 <div class="min-h-screen bg-[#f5f5f2] text-[#202020]">
-	<header class="border-b border-[#b9b9b4] bg-white">
-		<div
-			class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
-		>
-			<div class="flex items-center gap-2.5">
-				<a
-					href="https://jorisperrenet.com/"
-					aria-label="Joris Perrenet’s website"
-					title="Joris Perrenet’s website"
-				>
-					<img
-						src="/personal-logo.svg"
-						alt="Joris Perrenet"
-						width="22"
-						height="24"
-						class="h-6 w-auto"
-					/>
-				</a>
-				<a href={resolve('/')} class="font-serif text-xl font-bold">Equal Sums of Like Powers</a>
-			</div>
-			<nav class="flex gap-4 text-sm" aria-label="Archive navigation">
-				<a href={resolve('/')} class="text-[#0645ad] hover:underline">Archive</a>
-				<span class="font-bold" aria-current="page">References</span>
-			</nav>
-		</div>
-	</header>
+	<SiteHeader active="references" />
 
 	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
 		<div class="border-b-2 border-[#555] pb-3">
@@ -66,14 +42,24 @@
 						class="grid scroll-mt-4 gap-1 border-b border-[#ddd] px-3 py-3 last:border-b-0 sm:grid-cols-[3rem_1fr_auto] sm:gap-3"
 					>
 						<span class="font-bold">[{index + 1}]</span>
-						<a
-							href={reference.url}
-							target="_blank"
-							rel="noreferrer"
-							class="break-all text-[#0645ad] hover:underline"
-							>{reference.title} — {reference.url} ↗</a
+						<div class="min-w-0">
+							<a
+								href={reference.url}
+								target="_blank"
+								rel="noreferrer"
+								title={reference.url}
+								class="font-serif text-base text-[#0645ad] hover:underline"
+								>{#each referenceTitleParts(reference.title) as part, at (at)}{#if part.kind === 'sup'}<sup
+											>{part.text}</sup
+										>{:else if part.kind === 'sub'}<sub>{part.text}</sub
+										>{:else}{part.text}{/if}{/each} ↗</a
+							>
+							<p class="mt-0.5 truncate text-xs text-[#666]">{referenceHost(reference.url)}</p>
+						</div>
+						<span class="text-xs whitespace-nowrap text-[#666]"
+							>cited {reference.usage_count.toLocaleString('en')}
+							{reference.usage_count === 1 ? 'time' : 'times'}</span
 						>
-						<span class="text-[#666]">cited {reference.usage_count} times</span>
 					</li>
 				{/each}
 			</ol>

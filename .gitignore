@@ -24,3 +24,6 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 backup-*.sql
+
+# Local research corpus (third-party material, never published)
+.research/

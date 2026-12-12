@@ -1,0 +1,183 @@
+/* Rendered Markdown in research posts. */
+.prose-research {
+	font-size: 0.95rem;
+	line-height: 1.65;
+	color: #2a2a2a;
+	overflow-wrap: anywhere;
+}
+.prose-research > * + * {
+	margin-top: 0.85em;
+}
+.prose-research h2,
+.prose-research h3,
+.prose-research h4,
+.prose-research h5,
+.prose-research h6 {
+	font-family: Georgia, Cambria, 'Times New Roman', serif;
+	font-weight: 700;
+	line-height: 1.25;
+	margin-top: 1.5em;
+	scroll-margin-top: 1rem;
+}
+/* Three clearly different levels: a ruled section title, a subsection with
+   a coloured bar, and a small label for anything below. */
+.prose-research h2 {
+	font-size: 1.5rem;
+	margin-top: 2.2em;
+	border-bottom: 2px solid #555;
+	padding-bottom: 0.2em;
+}
+.prose-research h3 {
+	font-size: 1.2rem;
+	margin-top: 1.9em;
+	border-left: 4px solid #8a6d1f;
+	background: #ecebe4;
+	padding: 0.25em 0.6em;
+}
+.prose-research h4,
+.prose-research h5,
+.prose-research h6 {
+	font-family: inherit;
+	font-size: 0.8rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: #555;
+	border-bottom: 1px solid #c9c9c3;
+	padding-bottom: 0.15em;
+}
+/* Formulas keep their own case inside the small labels. */
+.prose-research :is(h4, h5, h6) .katex {
+	text-transform: none;
+	letter-spacing: 0;
+}
+.prose-research > :first-child {
+	margin-top: 0;
+}
+.prose-research :is(h2, h3) + :is(h3, h4, h5, h6) {
+	margin-top: 0.9em;
+}
+.prose-research a {
+	color: #0645ad;
+}
+.prose-research a:hover {
+	text-decoration: underline;
+}
+.prose-research ul,
+.prose-research ol {
+	padding-left: 1.5em;
+}
+.prose-research ul {
+	list-style: disc;
+}
+.prose-research ol {
+	list-style: decimal;
+}
+.prose-research li + li {
+	margin-top: 0.25em;
+}
+.prose-research blockquote {
+	border-left: 3px solid #b9b9b4;
+	padding-left: 0.9em;
+	color: #555;
+}
+.prose-research code {
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.88em;
+	background: #ecece7;
+	padding: 0.08em 0.3em;
+}
+.prose-research pre {
+	background: #f0f0eb;
+	border: 1px solid #d5d5cf;
+	padding: 0.75em 0.9em;
+	overflow-x: auto;
+	line-height: 1.45;
+}
+.prose-research pre code {
+	background: none;
+	padding: 0;
+}
+/* Tables (see tableColumns in src/lib/markdown.ts). Words are never broken
+   inside a cell; short columns stay on one line; text columns keep a readable
+   minimum width; a table wider than the page scrolls inside .table-scroll. */
+.prose-research .table-scroll {
+	max-width: 100%;
+	overflow-x: auto;
+}
+.prose-research table {
+	border-collapse: collapse;
+	font-size: 0.9rem;
+	line-height: 1.5;
+}
+.prose-research th,
+.prose-research td {
+	border: 1px solid #c9c9c3;
+	padding: 0.35em 0.6em;
+	text-align: left;
+	vertical-align: top;
+	overflow-wrap: normal;
+	word-break: normal;
+	hyphens: none;
+}
+.prose-research td:not(.nowrap),
+.prose-research th:not(.nowrap) {
+	min-width: 11em;
+}
+.prose-research .nowrap {
+	white-space: nowrap;
+}
+.prose-research th {
+	background: #e5e5e0;
+	vertical-align: bottom;
+}
+.prose-research tbody tr:nth-child(even) {
+	background: #f0efea;
+}
+.prose-research .math-block {
+	overflow-x: auto;
+	padding: 0.2em 0;
+}
+.prose-research hr {
+	border: 0;
+	border-top: 1px solid #c9c9c3;
+}
+.prose-research img {
+	max-width: 100%;
+}
+
+/* Copy buttons on code blocks and displayed formulas (src/lib/copy-buttons.ts). */
+.copy-wrap {
+	position: relative;
+}
+.prose-research > .copy-wrap + *,
+.prose-research > * + .copy-wrap {
+	margin-top: 0.85em;
+}
+.copy-button {
+	position: absolute;
+	top: 0.3rem;
+	right: 0.3rem;
+	border: 1px solid #aaa;
+	background: #fff;
+	color: #333;
+	font:
+		600 0.7rem/1 system-ui,
+		sans-serif;
+	padding: 0.3rem 0.45rem;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 0.1s;
+}
+.copy-wrap:hover .copy-button,
+.copy-button:focus-visible {
+	opacity: 1;
+}
+.copy-button:hover {
+	background: #f0efe9;
+}
+/* Touch screens have no hover: keep the button visible there. */
+@media (hover: none) {
+	.copy-button {
+		opacity: 0.85;
+	}
+}

@@ -7,6 +7,10 @@
 	import { TARGET_COUNT, TARGET_MAX, TARGET_MIN } from '$lib/target-range';
 	import { onMount, tick } from 'svelte';
 	import 'katex/dist/katex.min.css';
+	import { referenceTitleParts } from '$lib/reference-title';
+	import SiteHeader from '$lib/components/SiteHeader.svelte';
+	import { formatDate } from '$lib/dates';
+	import { hoverNotes } from '$lib/hover-notes';
 
 	type ArchiveHref =
 		`/${string}/${string}/` | `/${string}/${string}/?${string}` | `/${string}/${string}/#${string}`;
@@ -81,6 +85,9 @@
 	let referenceNumbers = $derived(
 		new Map(data.references.map((reference, index) => [reference.id, index + 1]))
 	);
+	let referenceTitles = $derived(
+		new Map(data.references.map((reference) => [reference.id, reference.title]))
+	);
 	const targetValues = Array.from({ length: TARGET_COUNT }, (_, index) => index + TARGET_MIN);
 	let breadcrumbMarkup = $derived(
 		`<script type="application/ld+json">${JSON.stringify(
@@ -125,7 +132,38 @@
 							}
 						]
 					}
-		).replace(/</g, '\\u003c')}</scr` + `ipt>`
+		).replace(/</g, '\\u003c')}</scr` +
+			`ipt>` +
+			// Each category is also a dataset with a CSV download (first page only).
+			(data.showRecent || data.page !== 1 || data.familyFilter || data.sort === 'date'
+				? ''
+				: `<script type="application/ld+json">${JSON.stringify({
+						'@context': 'https://schema.org',
+						'@type': 'Dataset',
+						name: data.heading,
+						description: data.metaDescription,
+						url: data.canonicalUrl,
+						keywords: [
+							'equal sums of like powers',
+							'Diophantine equations',
+							'number theory',
+							data.heading
+						],
+						isAccessibleForFree: true,
+						creator: { '@type': 'Person', name: 'Joris Perrenet' },
+						includedInDataCatalog: {
+							'@type': 'DataCatalog',
+							name: 'Equal Sums of Powers',
+							url: 'https://powersums.jorisperrenet.com/'
+						},
+						distribution: [
+							{
+								'@type': 'DataDownload',
+								encodingFormat: 'text/csv',
+								contentUrl: `https://powersums.jorisperrenet.com/export.csv?category=${data.selectedCategory}&sort=${data.sort}`
+							}
+						]
+					}).replace(/</g, '\\u003c')}</scr` + `ipt>`)
 	);
 
 	onMount(async () => {
@@ -198,17 +236,6 @@
 		equation = '';
 	}
 
-	function formatDate(value: string) {
-		// 0001-01-01 is the unknown-date sentinel used by imported records.
-		if (value.startsWith('0001-')) return 'Unknown';
-		return new Intl.DateTimeFormat('en-GB', {
-			day: '2-digit',
-			month: 'short',
-			year: 'numeric',
-			timeZone: 'UTC'
-		}).format(new Date(value));
-	}
-
 	function notation(category: (typeof data.categories)[number]) {
 		return (
 			category.notation ?? `(${category.exponent}, ${category.left_count}, ${category.right_count})`
@@ -223,12 +250,19 @@
 		const byBalance = (left: Category, right: Category) => right.left_count - left.left_count;
 		const targets = categories.filter((category) => category.format === 'target');
 		const nearMisses = categories.filter((category) => category.format === 'near_miss');
-		const equalities = categories.filter((category) => category.format === 'equality');
+		// A single power as a sum of n like powers gets its own line, fewest terms first.
+		const oneTerm = categories
+			.filter((category) => category.format === 'equality' && category.left_count === 1)
+			.sort((left, right) => left.right_count - right.right_count);
+		const equalities = categories.filter(
+			(category) => category.format === 'equality' && category.left_count !== 1
+		);
 		const totals = Array.from(
 			new Set(equalities.map((category) => category.left_count + category.right_count))
 		).sort((left, right) => left - right);
 		return [
 			{ label: 'Integer targets', categories: targets },
+			{ label: 'One power as a sum', categories: oneTerm },
 			...totals.map((total) => ({
 				label: `Equal sums, ${total} terms`,
 				categories: equalities
@@ -277,6 +311,20 @@
 			return `${left} = ${right}${Number(identity.residual) < 0 ? '-1' : '+1'}`;
 		}
 		return `${left} = ${right}`;
+	}
+
+	// The same identity as plain text, for search engines and screen readers:
+	// with carets, and the bare terms, so that either way of typing it finds the row.
+	function searchableIdentity(leftTerms: string, rightTerms: string, category: IdentityShape) {
+		const identity = normalizeIdentity(leftTerms, rightTerms, category);
+		const terms = [
+			...identity.left.map(absoluteTerm),
+			...(category.format === 'target' ? [] : identity.right.map(absoluteTerm))
+		];
+		return `${plainIdentity(leftTerms, rightTerms, category)
+			.replace(/([+=-])/g, ' $1 ')
+			.replace(/\^ - /g, '^-')
+			.replace(/\s+/g, ' ')}; terms ${terms.join(', ')}`;
 	}
 
 	// Links within the selected category, keeping the family filter unless one is given.
@@ -330,6 +378,10 @@
 		return referenceNumbers.get(id) ?? id;
 	}
 
+	function referenceTitle(id: number) {
+		return referenceTitles.get(id) ?? 'Reference';
+	}
+
 	function structuralExample(category: (typeof data.categories)[number]) {
 		const left = Array.from({ length: category.left_count }, (_, index) => `a${index + 1}`).join(
 			'+'
@@ -358,6 +410,43 @@
 	}
 </script>
 
+<!-- The tools column of a result row: the first tool reference with its title,
+     then the row's other tool references and its sources as numbered links
+     (the title is the tooltip), so that a row stays as tall as before. -->
+{#snippet rowReferences(row: {
+	tool_name: string | null;
+	tool_reference_ids: number[];
+	source_reference_ids: number[];
+})}
+	{#each row.tool_reference_ids as id, index (id)}
+		{#if index === 0}
+			<a href={resolve(`/references/#reference-${id}`)} class="text-[#0645ad] hover:underline"
+				>[{referenceNumber(id)}]
+				{#each referenceTitleParts(referenceTitle(id)) as part, at (at)}{#if part.kind === 'sup'}<sup
+							>{part.text}</sup
+						>{:else if part.kind === 'sub'}<sub>{part.text}</sub>{:else}{part.text}{/if}{/each}</a
+			>
+		{:else}
+			<a
+				href={resolve(`/references/#reference-${id}`)}
+				title={referenceTitle(id)}
+				class="ml-1 text-[#0645ad] hover:underline">[{referenceNumber(id)}]</a
+			>
+		{/if}
+	{/each}
+	{#if row.tool_reference_ids.length === 0 && row.tool_name}{row.tool_name}{/if}
+	{#each row.source_reference_ids as id (id)}
+		<a
+			href={resolve(`/references/#reference-${id}`)}
+			title={`Source: ${referenceTitle(id)}`}
+			class="ml-1 text-[#555] hover:underline">[{referenceNumber(id)}]</a
+		>
+	{/each}
+{/snippet}
+
+<!-- Titles, teasers and rendered Markdown are HTML produced by the server-side renderer, which escapes user text. -->
+<!-- eslint-disable svelte/no-at-html-tags -->
+
 <svelte:head>
 	<title>{data.metaTitle}</title>
 	<meta name="description" content={data.metaDescription} />
@@ -374,37 +463,14 @@
 </svelte:head>
 
 <div class="min-h-screen bg-[#f5f5f2] text-[#202020]">
-	<header class="border-b border-[#b9b9b4] bg-white">
-		<div class="mx-auto max-w-6xl px-4 py-3 sm:px-6">
-			<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-				<div class="flex items-center gap-2.5">
-					<a
-						href="https://jorisperrenet.com/"
-						aria-label="Joris Perrenet’s website"
-						title="Joris Perrenet’s website"
-					>
-						<img
-							src="/personal-logo.svg"
-							alt="Joris Perrenet"
-							width="22"
-							height="24"
-							class="h-6 w-auto"
-						/>
-					</a>
-					<a href={resolve('/')} class="font-serif text-xl font-bold text-[#202020]"
-						>Equal Sums of Like Powers</a
-					>
-				</div>
-				<div class="flex gap-4 text-sm text-[#555]">
-					<a href={resolve('/references/')} class="text-[#0645ad] hover:underline">References</a>
-					<a
-						href={data.showRecent ? '#contribute' : resolve('/#contribute')}
-						onclick={openContributionForm}
-						class="text-[#0645ad] hover:underline">Contribute a result</a
-					>
-				</div>
-			</div>
-		</div>
+	<SiteHeader active="archive">
+		{#snippet links()}
+			<a
+				href={data.showRecent ? '#contribute' : resolve('/#contribute')}
+				onclick={openContributionForm}
+				class="text-[#0645ad] hover:underline">Contribute a result</a
+			>
+		{/snippet}
 
 		<nav class="border-t border-[#ddd] bg-[#ecece8]" aria-label="Power groups">
 			<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
@@ -482,9 +548,9 @@
 				</div>
 			</nav>
 		{/if}
-	</header>
+	</SiteHeader>
 
-	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
+	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9" use:hoverNotes>
 		{#if data.showRecent}
 			<section
 				class="mb-6 border border-[#aaa] bg-white p-5 sm:p-6"
@@ -554,6 +620,18 @@
 								>.
 							</li>
 							<li>
+								<span class="font-bold">Dec 2026.</span>
+								New categories
+								<a href={data.categoryPaths['5-1-4']} class="text-[#0645ad] hover:underline"
+									>(5, 1, 4)</a
+								>
+								and
+								<a href={data.categoryPaths['5-2-3']} class="text-[#0645ad] hover:underline"
+									>(5, 2, 3)</a
+								>, and a line per power for one power as a sum, up to the smallest solved case for
+								9th to 13th powers.
+							</li>
+							<li>
 								<span class="font-bold">Oct 2026.</span>
 								New category
 								<a
@@ -590,47 +668,90 @@
 						<span class="px-1 font-sans font-bold">=</span> 32673727<sup>6</sup>
 					</p>
 				</div>
-				<p class="mt-3 max-w-3xl text-sm leading-6 text-[#333]">
-					An <i>n</i>th power written as a sum of <i>n</i> <i>n</i>th powers was already known for
-					fourth powers
-					<a href={data.categoryPaths['4-1-4']} class="text-[#0645ad] hover:underline">(4, 1, 4)</a
-					>, Norrie 1911; fifth powers
-					<a href={data.categoryPaths['5-1-5']} class="text-[#0645ad] hover:underline">(5, 1, 5)</a
-					>, Lander, Parkin and Selfridge 1967; seventh powers
-					<a href={data.categoryPaths['7-1-7']} class="text-[#0645ad] hover:underline">(7, 1, 7)</a
-					>, Dodrill 1999; and eighth powers
-					<a href={data.categoryPaths['8-1-8']} class="text-[#0645ad] hover:underline">(8, 1, 8)</a
-					>, Chase 2000. For sixth powers, no example was known.
-				</p>
-				<p class="mt-2 max-w-3xl text-sm leading-6 text-[#333]">
-					Not for lack of searching: Jean-Charles Meyrignac's distributed search began in 1999, and
-					Resta and Meyrignac (2002) showed there is no solution with largest term below 730,000.
-					Pearson's largest term, 32,673,727, lies about 45 times beyond that bound. He wrote the
-					search code with AI agents (Claude Fable 5.2).
-				</p>
-				<p class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-					<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
-						>Category (6, 1, 6)</a
-					>
-					<a
-						href="https://johnpphd.com/math"
-						target="_blank"
-						rel="noreferrer"
-						class="text-[#0645ad] hover:underline">John Pearson ↗</a
-					>
-					<a
-						href="https://math.stackexchange.com/questions/392857"
-						target="_blank"
-						rel="noreferrer"
-						class="text-[#0645ad] hover:underline">Math.SE thread ↗</a
-					>
-					<a
-						href="https://zenodo.org/records/24809896"
-						target="_blank"
-						rel="noreferrer"
-						class="text-[#0645ad] hover:underline">Zenodo ↗</a
-					>
-				</p>
+				<div class="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+					<div class="min-w-0 space-y-2 text-sm leading-6 text-[#333]">
+						<p>
+							Found by <b>John Pearson</b>: the first sixth power known to be a sum of six positive
+							sixth powers. For every other power from 4 to 8 such an identity had been known for
+							decades (see the table); sixth powers were the only one missing.
+						</p>
+						<p>
+							Jean-Charles Meyrignac's distributed search began in 1999, and Resta and Meyrignac
+							(2002) showed that no solution has largest term below 730,000. Pearson's largest term,
+							32,673,727, is about 45 times that bound. He wrote the search code with AI agents
+							(Claude Fable 5.2).
+						</p>
+						<p class="flex flex-wrap gap-x-4 gap-y-1">
+							<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
+								>Category (6, 1, 6)</a
+							>
+							<a href={resolve('/research/sixth-powers/')} class="text-[#0645ad] hover:underline"
+								>Note on sixth powers</a
+							>
+							<a
+								href={resolve('/research/open-smaller-or-second-6-1-6/')}
+								class="text-[#0645ad] hover:underline">Is it the smallest?</a
+							>
+							<a
+								href="https://johnpphd.com/math"
+								target="_blank"
+								rel="noreferrer"
+								class="text-[#0645ad] hover:underline">John Pearson ↗</a
+							>
+							<a
+								href="https://math.stackexchange.com/questions/392857"
+								target="_blank"
+								rel="noreferrer"
+								class="text-[#0645ad] hover:underline">Math.SE thread ↗</a
+							>
+							<a
+								href="https://zenodo.org/records/24809896"
+								target="_blank"
+								rel="noreferrer"
+								class="text-[#0645ad] hover:underline">Zenodo ↗</a
+							>
+						</p>
+					</div>
+					<div class="min-w-0">
+						<table class="w-full border-collapse text-sm">
+							<caption
+								class="pb-1 text-left text-xs font-bold tracking-wider text-[#7a5d12] uppercase"
+							>
+								One <i class="normal-case">k</i>th power as a sum of
+								<i class="normal-case">k</i>
+							</caption>
+							<thead>
+								<tr class="border-b border-[#8a6d1f] text-left text-xs text-[#555]">
+									<th class="py-1 pr-3 font-bold whitespace-nowrap">Case</th>
+									<th class="py-1 pr-3 text-right font-bold whitespace-nowrap">Smallest known</th>
+									<th class="py-1 font-bold">First found</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each [{ id: '4-1-4', base: '353', by: 'Norrie, 1911' }, { id: '5-1-5', base: '72', by: 'Lander, Parkin, Selfridge, 1967' }, { id: '6-1-6', base: '32,673,727', by: 'Pearson, 2026' }, { id: '7-1-7', base: '568', by: 'Dodrill, 1999' }, { id: '8-1-8', base: '1,409', by: 'Chase, 2000' }, { id: '9-1-9', base: 'open', by: '' }] as row (row.id)}
+									<tr
+										class="border-b border-[#e3d7b0] last:border-b-0 {row.id === '6-1-6'
+											? 'bg-[#f6e9b8] font-bold'
+											: ''}"
+									>
+										<td class="py-1 pr-3 whitespace-nowrap">
+											<a href={data.categoryPaths[row.id]} class="text-[#0645ad] hover:underline"
+												>({row.id.replaceAll('-', ', ')})</a
+											>
+										</td>
+										<td class="py-1 pr-3 text-right whitespace-nowrap tabular-nums">
+											{#if row.base === 'open'}<a
+													href={resolve('/research/open-9-1-9/')}
+													class="font-normal text-[#7a5d12] italic hover:underline">open</a
+												>{:else}{row.base}<sup>{row.id[0]}</sup>{/if}
+										</td>
+										<td class="py-1 font-normal">{row.by}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				</div>
 			</section>
 
 			<section aria-labelledby="recent-heading">
@@ -647,7 +768,7 @@
 									>Contributor</th
 								>
 								<th class="w-32 min-w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
-								<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools</th>
+								<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools / sources</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -686,29 +807,21 @@
 													>{/if}
 											{/each}
 										{/if}
+										<span class="sr-only select-none"
+											>({searchableIdentity(result.left_terms, result.right_terms, result)})</span
+										>
 									</td>
 									<td class="border-r border-[#ddd] px-2 py-2">{result.username}</td>
 									<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
-										>{formatDate(result.created_at)}</td
+										>{#if result.date_note}<span
+												class="hover-note"
+												role="button"
+												tabindex="0"
+												data-note={result.date_note}>{formatDate(result.created_at)}</span
+											>{:else}{formatDate(result.created_at)}{/if}</td
 									>
 									<td class="px-2 py-2 [overflow-wrap:anywhere]">
-										{#if result.tool_reference_id}
-											<a
-												href={resolve(`/references/#reference-${result.tool_reference_id}`)}
-												class="text-[#0645ad] hover:underline"
-												>[{referenceNumber(result.tool_reference_id)}] {result.tool_name}</a
-											>
-										{:else if result.tool_url}
-											<a
-												href={result.tool_url}
-												target="_blank"
-												rel="noreferrer"
-												class="text-[#0645ad] hover:underline"
-												>{result.tool_name || 'Tool / code'} ↗</a
-											>
-										{:else if result.tool_name}
-											{result.tool_name}
-										{/if}
+										{@render rowReferences(result)}
 									</td>
 								</tr>
 							{/each}
@@ -772,6 +885,30 @@
 										? 'highest term'
 										: 'discovery date'}.
 							</p>
+							{#if data.researchPosts.length}
+								{@const notes = data.researchPosts.filter((post) => post.kind === 'note')}
+								{@const problems = data.researchPosts.filter((post) => post.kind === 'problem')}
+								<div class="mt-2 max-w-3xl space-y-1 text-sm leading-6 text-[#333]">
+									{#if notes.length}
+										<p>
+											<span class="font-bold">Research notes:</span>
+											{#each notes as post, index (post.slug)}{index ? ' · ' : ' '}<a
+													href={resolve(`/research/${post.slug}/`)}
+													class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
+												>{/each}
+										</p>
+									{/if}
+									{#if problems.length}
+										<p>
+											<span class="font-bold">Open problems:</span>
+											{#each problems as post, index (post.slug)}{index ? ' · ' : ' '}<a
+													href={resolve(`/research/${post.slug}/`)}
+													class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
+												>{/each}
+										</p>
+									{/if}
+								</div>
+							{/if}
 							{#if categoryCondition(data.selectedCategory)?.about}
 								<p class="mt-2 max-w-3xl text-sm leading-6 text-[#333]">
 									{categoryCondition(data.selectedCategory)?.about}
@@ -810,8 +947,11 @@
 				</nav>
 
 				{#if selectedCategory?.format === 'target'}
-					<div class="mt-4 border border-[#aaa] bg-white p-4">
-						<p class="text-sm">
+					<div class="mt-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
+						<p class="text-xs font-bold tracking-wider text-[#7a5d12] uppercase">
+							What this category contains
+						</p>
+						<p class="mt-2 text-sm leading-6">
 							The integer target is restricted to <strong>{TARGET_MIN} ≤ N ≤ {TARGET_MAX}</strong>.
 							{data.targetCoverage.length} of {TARGET_COUNT} target values currently have at least one
 							result.
@@ -844,8 +984,11 @@
 				{/if}
 
 				{#if data.families.length}
-					<div class="mt-4 border border-[#aaa] bg-white p-4">
-						<p class="text-sm">
+					<div class="mt-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
+						<p class="text-xs font-bold tracking-wider text-[#7a5d12] uppercase">
+							What this category contains
+						</p>
+						<p class="mt-2 text-sm leading-6">
 							This category records only solutions in an elliptic-curve family: those with
 							<strong>e = a + k³(b + c + d)</strong> for a rational <i>k</i>, after reordering the
 							terms and choosing their signs, and those with two equal terms,
@@ -856,7 +999,7 @@
 							values of <i>k</i>{#if hasEqualTermsFamily}&nbsp;and the family <i>a</i> =
 								<i>b</i>{/if}.
 						</p>
-						<p class="mt-3 text-sm">
+						<p class="mt-3 text-sm leading-6">
 							For <i>k</i> = 1, only solutions with e &lt; 10<sup>30</sup> are listed, plus five
 							larger ones published before October 2026. For every other <i>k</i> and for
 							<i>a</i> = <i>b</i>, every known solution is listed, up to the site's limit of 100
@@ -927,7 +1070,7 @@
 										>Contributor</th
 									>
 									<th class="w-32 min-w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
-									<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools</th>
+									<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools / sources</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -971,6 +1114,13 @@
 														>{/if}
 												{/each}
 											{/if}
+											<span class="sr-only select-none"
+												>({searchableIdentity(
+													submission.left_terms,
+													submission.right_terms,
+													selectedCategory!
+												)})</span
+											>
 										</td>
 										{#if data.families.length}
 											<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
@@ -979,26 +1129,15 @@
 										{/if}
 										<td class="border-r border-[#ddd] px-2 py-2">{submission.username}</td>
 										<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
-											>{formatDate(submission.created_at)}</td
+											>{#if submission.date_note}<span
+													class="hover-note"
+													role="button"
+													tabindex="0"
+													data-note={submission.date_note}>{formatDate(submission.created_at)}</span
+												>{:else}{formatDate(submission.created_at)}{/if}</td
 										>
 										<td class="px-2 py-2 text-sm [overflow-wrap:anywhere]">
-											{#if submission.tool_reference_id}
-												<a
-													href={resolve(`/references/#reference-${submission.tool_reference_id}`)}
-													class="text-[#0645ad] hover:underline"
-													>[{referenceNumber(submission.tool_reference_id)}] {submission.tool_name}</a
-												>
-											{:else if submission.tool_url}
-												<a
-													href={submission.tool_url}
-													target="_blank"
-													rel="noreferrer"
-													class="text-[#0645ad] hover:underline"
-													>{submission.tool_name || 'Tool / code'} ↗</a
-												>
-											{:else if submission.tool_name}
-												{submission.tool_name}
-											{/if}
+											{@render rowReferences(submission)}
 										</td>
 									</tr>
 								{/each}
