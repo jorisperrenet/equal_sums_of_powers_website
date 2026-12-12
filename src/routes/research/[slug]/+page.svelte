@@ -10,6 +10,25 @@
 		solved: 'Solved'
 	};
 	const slug = $derived(data.post.slug);
+
+	// The section currently being read, to mark it in the table of contents:
+	// the last heading that has passed the top of the window.
+	let activeHeading = $state('');
+	$effect(() => {
+		const ids = data.headings.map((heading) => heading.id);
+		if (ids.length < 2) return;
+		const update = () => {
+			let current = '';
+			for (const id of ids) {
+				const element = document.getElementById(id);
+				if (element && element.getBoundingClientRect().top <= 96) current = id;
+			}
+			activeHeading = current;
+		};
+		update();
+		window.addEventListener('scroll', update, { passive: true });
+		return () => window.removeEventListener('scroll', update);
+	});
 	const pageUrl = $derived(`https://powersums.jorisperrenet.com/research/${slug}/`);
 	// Article data and breadcrumbs for search engines. Names marked "(AI)" are
 	// not people, so they are left out of the author list.
@@ -125,8 +144,35 @@
 	</p>
 </div>
 
-<div class="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_15rem]">
+<!-- Headings and page text are HTML from the server-side renderer, which escapes user text. -->
+<!-- eslint-disable svelte/no-at-html-tags -->
+{#snippet contentsList()}
+	<ul class="mt-2 space-y-1">
+		{#each data.headings as heading (heading.id)}
+			<li class={heading.level > 2 ? 'pl-3' : ''}>
+				<a
+					href="#{heading.id}"
+					aria-current={activeHeading === heading.id ? 'location' : undefined}
+					class="block border-l-2 pl-2 hover:underline {activeHeading === heading.id
+						? 'border-[#8a6d1f] font-bold text-[#202020]'
+						: 'border-transparent text-[#0645ad]'}">{@html heading.html}</a
+				>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+<div class="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
 	<article class="min-w-0">
+		{#if data.headings.length > 1}
+			<!-- On narrow screens the sidebar comes after the text, so the contents are repeated here. -->
+			<details class="mb-5 border border-[#aaa] bg-white p-3 text-sm lg:hidden" open>
+				<summary class="cursor-pointer text-xs font-bold tracking-wider text-[#555] uppercase"
+					>Contents ({data.headings.length} sections)</summary
+				>
+				<nav aria-label="Contents">{@render contentsList()}</nav>
+			</details>
+		{/if}
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 		<div class="prose-research">{@html data.html}</div>
 
@@ -185,19 +231,17 @@
 		{/if}
 	</article>
 
-	<aside class="min-w-0 space-y-5 text-sm">
+	<!-- The sidebar stays in view while the text scrolls; it scrolls by itself when taller than the window. -->
+	<aside
+		class="min-w-0 space-y-5 text-sm lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto"
+	>
 		{#if data.headings.length > 1}
-			<nav aria-label="Contents" class="border border-[#aaa] bg-white p-3">
+			<nav aria-label="Contents" class="hidden border border-[#aaa] bg-white p-3 lg:block">
 				<p class="text-xs font-bold tracking-wider text-[#555] uppercase">Contents</p>
-				<ul class="mt-2 space-y-1">
-					{#each data.headings as heading (heading.id)}
-						<li class={heading.level > 2 ? 'pl-3' : ''}>
-							<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-							<a href="#{heading.id}" class="text-[#0645ad] hover:underline">{@html heading.html}</a
-							>
-						</li>
-					{/each}
-				</ul>
+				{@render contentsList()}
+				<p class="mt-3 border-t border-[#ddd] pt-2">
+					<a href="#top" class="text-[#0645ad] hover:underline">↑ Back to top</a>
+				</p>
 			</nav>
 		{/if}
 		{#if data.related.length}

@@ -265,7 +265,16 @@ function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
 			plainMath: true
 		});
 		headings.push({ level, text, html, id });
+		token.meta = { id };
 		return self.renderToken(tokens, index, options);
+	};
+	// Each heading ends with a link to itself, so that a section can be shared.
+	md.renderer.rules.heading_close = (tokens, index, options, _env, self) => {
+		const id = tokens[index - 2]?.meta?.id;
+		const anchor = id
+			? ` <a class="heading-anchor" href="#${md.utils.escapeHtml(String(id))}" aria-label="Link to this section" title="Link to this section">§</a>`
+			: '';
+		return `${anchor}${self.renderToken(tokens, index, options)}`;
 	};
 	return md;
 }

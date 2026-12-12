@@ -181,3 +181,35 @@
 		opacity: 0.85;
 	}
 }
+
+/* Section links: a § after each heading, shown on hover or focus; a click
+   goes to the section and copies its address. */
+.prose-research .heading-anchor {
+	margin-left: 0.3em;
+	color: #8a6d1f;
+	font-family: system-ui, sans-serif;
+	font-size: 0.8em;
+	font-weight: 400;
+	text-decoration: none;
+	opacity: 0;
+}
+.prose-research :is(h2, h3, h4, h5, h6):hover .heading-anchor,
+.prose-research .heading-anchor:focus-visible {
+	opacity: 1;
+}
+.prose-research .heading-anchor[data-copied]::after {
+	content: ' link copied';
+	font-size: 0.75rem;
+	letter-spacing: 0;
+	text-transform: none;
+}
+@media (hover: none) {
+	.prose-research .heading-anchor {
+		opacity: 0.6;
+	}
+}
+/* A section opened from a link is briefly marked. */
+.prose-research :is(h2, h3, h4, h5, h6):target {
+	outline: 2px solid #8a6d1f;
+	outline-offset: 3px;
+}

@@ -26,7 +26,26 @@ export function copyButtons(container: HTMLElement) {
 		}
 	}
 
+	// A click on a heading's § link also copies the address of that section.
+	async function onAnchorClick(anchor: HTMLAnchorElement) {
+		try {
+			await navigator.clipboard.writeText(anchor.href);
+			anchor.dataset.copied = 'true';
+			setTimeout(() => delete anchor.dataset.copied, 1500);
+		} catch {
+			// The address bar still shows the section link.
+		}
+	}
+
 	async function onClick(event: MouseEvent) {
+		const anchor =
+			event.target instanceof Element
+				? event.target.closest<HTMLAnchorElement>('a.heading-anchor')
+				: null;
+		if (anchor) {
+			void onAnchorClick(anchor);
+			return;
+		}
 		const button = event.target instanceof Element ? event.target.closest('.copy-button') : null;
 		const block = button?.previousElementSibling;
 		if (!button || !block) return;
