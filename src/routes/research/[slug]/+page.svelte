@@ -11,6 +11,18 @@
 	};
 	const slug = $derived(data.post.slug);
 
+	// The page's text is put into the server's response and is not part of the
+	// page data (see src/hooks.server.ts). A page reached without a full load
+	// would therefore be empty; research links ask for a full load, and this
+	// reloads once in case one did not.
+	$effect(() => {
+		const body = document.querySelector('[data-research-body]');
+		if (body && !body.children.length && sessionStorage.getItem('research-reload') !== slug) {
+			sessionStorage.setItem('research-reload', slug);
+			location.reload();
+		}
+	});
+
 	// The section currently being read, to mark it in the table of contents:
 	// the last heading that has passed the top of the window.
 	let activeHeading = $state('');
@@ -187,7 +199,7 @@
 			>
 		</p>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-		<div class="prose-research">{@html data.html}</div>
+		<div class="prose-research" data-research-body>{@html '<!--research:html-->'}</div>
 
 		{#if data.files.length}
 			<section class="mt-8" aria-labelledby="files-heading">
@@ -224,22 +236,22 @@
 			</section>
 		{/if}
 
-		{#if data.sourcesHtml}
+		{#if data.hasSources}
 			<section class="mt-8" aria-labelledby="sources-heading">
 				<h2 id="sources-heading" class="text-xs font-bold tracking-wider text-[#555] uppercase">
 					Sources and credits
 				</h2>
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-				<div class="prose-research mt-2">{@html data.sourcesHtml}</div>
+				<div class="prose-research mt-2">{@html '<!--research:sources-->'}</div>
 			</section>
 		{/if}
-		{#if data.furtherHtml}
+		{#if data.hasFurther}
 			<section class="mt-8" aria-labelledby="further-heading">
 				<h2 id="further-heading" class="text-xs font-bold tracking-wider text-[#555] uppercase">
 					Further reading
 				</h2>
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-				<div class="prose-research mt-2">{@html data.furtherHtml}</div>
+				<div class="prose-research mt-2">{@html '<!--research:further-->'}</div>
 			</section>
 		{/if}
 	</article>

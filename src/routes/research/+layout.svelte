@@ -9,7 +9,8 @@
 	let { data, children } = $props();
 </script>
 
-<div class="min-h-screen bg-[#f5f5f2] text-[#202020]">
+<!-- Research pages are always loaded in full: their text is not part of the page data. -->
+<div class="min-h-screen bg-[#f5f5f2] text-[#202020]" data-sveltekit-reload>
 	<SiteHeader active="research">
 		{#snippet links()}
 			{#if data.editor}

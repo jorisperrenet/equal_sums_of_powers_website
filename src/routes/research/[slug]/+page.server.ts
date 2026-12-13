@@ -2,12 +2,12 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { indexNow } from '$lib/server/indexnow';
 import { notify } from '$lib/server/notify';
-import { plainExcerpt, renderMarkdown, renderTitle, titleText } from '$lib/markdown';
+import { renderTitle, titleText } from '$lib/markdown';
+import { renderedPage } from '$lib/server/rendering';
 import {
 	FILES_PER_POST,
 	FILE_LIMIT,
 	KIND_LABEL,
-	loadCategoryPaths,
 	loadRelatedPosts,
 	loadRevision,
 	requireEditorAndPost,
@@ -61,27 +61,31 @@ export const load: PageServerLoad = async (event) => {
 			.bind(post.id)
 			.first<{ n: number }>()
 	]);
-	const [paths, related] = await Promise.all([
-		loadCategoryPaths(db),
+	const [page, related] = await Promise.all([
+		renderedPage(db, event.platform?.ctx, revision),
 		loadRelatedPosts(db, post.id, editor !== null)
 	]);
-	const body = renderMarkdown(revision.body, paths);
+	// The HTML itself travels outside the page data (see src/hooks.server.ts).
+	event.locals.researchHtml = {
+		html: page.html,
+		sources: page.sourcesHtml,
+		further: page.furtherHtml
+	};
 	return {
 		post,
 		kindLabel: KIND_LABEL[post.kind],
 		title: titleText(revision.title),
 		titleHtml: renderTitle(revision.title),
-		html: body.html,
-		headings: body.headings.filter((heading) => heading.level <= 3),
-		sourcesHtml: revision.sources ? renderMarkdown(revision.sources, paths).html : '',
-		furtherHtml: revision.further ? renderMarkdown(revision.further, paths).html : '',
+		headings: page.meta.headings,
+		hasSources: page.sourcesHtml !== '',
+		hasFurther: page.furtherHtml !== '',
 		related,
 		editedAt: revision.created_at,
 		contributors: contributors.results.map((row) => row.author_name),
 		files: files.results,
 		categories: categories.results,
 		revisionCount: count?.n ?? 1,
-		description: plainExcerpt(revision.body, 180)
+		description: page.meta.description
 	};
 };
 

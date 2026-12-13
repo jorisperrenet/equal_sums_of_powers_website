@@ -88,6 +88,14 @@ followed by the text and the optional sections `===SOURCES===` and `===FURTHER==
 (`--publish` publishes it); an existing page keeps its state and gets a new revision in its history; a file that
 matches the page's current text changes nothing. `--kind news` or `--kind problem` sets the kind of new pages.
 
+### Stored renderings
+
+Typesetting a long note takes far more CPU time than a Cloudflare Worker may use per request, so every research page
+is typeset once per version and stored in the database (`post_renderings`, migration 0051); visits read the stored
+HTML. `npm run research:import` stores the pages it loads; a page edited on the site is typeset on its first visit.
+After a change to the renderer (`src/lib/markdown.ts`), raise `RENDER_VERSION` in `src/lib/render-core.ts`, deploy,
+and run `npm run research:render -- --remote` so that all pages are stored again.
+
 ### Search engines
 
 Research pages carry article data, breadcrumbs and a last-modified date in the sitemap; archive categories are marked

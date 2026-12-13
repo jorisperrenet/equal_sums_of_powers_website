@@ -1,5 +1,6 @@
 import { error, type Cookies } from '@sveltejs/kit';
 import type { D1Database } from '@cloudflare/workers-types';
+import { RENDER_VERSION } from '$lib/render-core';
 import { renderTitle } from '$lib/markdown';
 
 export const TOKEN_COOKIE = 'research_editor';
@@ -262,6 +263,19 @@ export type RelatedPost = {
 
 // Other posts tagged with at least one of this post's categories, those
 // sharing the most categories first. Visitors see published posts only.
+// Lists show a post's title as HTML: the stored one when it is current
+// (migration 0051), otherwise rendered now.
+type StoredTitle = { title_html: string | null; render_version: number | null };
+
+function withTitleHtml<T extends { title: string } & StoredTitle>(row: T) {
+	const { title_html, render_version, ...rest } = row;
+	return {
+		...rest,
+		titleHtml:
+			render_version === RENDER_VERSION && title_html !== null ? title_html : renderTitle(row.title)
+	};
+}
+
 export async function loadRelatedPosts(
 	db: D1Database,
 	postId: number,
@@ -269,7 +283,8 @@ export async function loadRelatedPosts(
 ): Promise<RelatedPost[]> {
 	const rows = await db
 		.prepare(
-			`SELECT p.slug, p.kind, r.title, p.problem_status, COUNT(*) AS shared
+			`SELECT p.slug, p.kind, r.title, p.problem_status, COUNT(*) AS shared,
+			        r.title_html, r.render_version
 			 FROM post_categories mine
 			 JOIN post_categories other ON other.category_id = mine.category_id AND other.post_id <> mine.post_id
 			 JOIN posts p ON p.id = other.post_id
@@ -280,8 +295,8 @@ export async function loadRelatedPosts(
 			 LIMIT 24`
 		)
 		.bind(postId, includeDrafts ? 1 : 0)
-		.all<Omit<RelatedPost, 'titleHtml'>>();
-	return rows.results.map((row) => ({ ...row, titleHtml: renderTitle(row.title) }));
+		.all<Omit<RelatedPost, 'titleHtml'> & StoredTitle>();
+	return rows.results.map(withTitleHtml);
 }
 
 // Published posts tagged with one archive category, for the category's page.
@@ -291,7 +306,7 @@ export async function loadPostsForCategory(
 ): Promise<Pick<RelatedPost, 'slug' | 'kind' | 'title' | 'titleHtml' | 'problem_status'>[]> {
 	const rows = await db
 		.prepare(
-			`SELECT p.slug, p.kind, r.title, p.problem_status
+			`SELECT p.slug, p.kind, r.title, p.problem_status, r.title_html, r.render_version
 			 FROM post_categories pc
 			 JOIN posts p ON p.id = pc.post_id
 			 JOIN post_revisions r ON r.id = p.current_revision_id
@@ -300,6 +315,6 @@ export async function loadPostsForCategory(
 			 LIMIT 40`
 		)
 		.bind(categoryId)
-		.all<Pick<RelatedPost, 'slug' | 'kind' | 'title' | 'problem_status'>>();
-	return rows.results.map((row) => ({ ...row, titleHtml: renderTitle(row.title) }));
+		.all<Pick<RelatedPost, 'slug' | 'kind' | 'title' | 'problem_status'> & StoredTitle>();
+	return rows.results.map(withTitleHtml);
 }

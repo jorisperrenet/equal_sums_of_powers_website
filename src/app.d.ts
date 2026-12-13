@@ -7,6 +7,10 @@ import type {
 
 declare global {
 	namespace App {
+		interface Locals {
+			// The HTML of a research page, put into the response by src/hooks.server.ts.
+			researchHtml?: { html: string; sources: string; further: string };
+		}
 		interface Platform {
 			env: {
 				DB: D1Database;

@@ -1,5 +1,6 @@
 import type { PageServerLoad } from './$types';
-import { renderExcerpt, renderTitle, titleText } from '$lib/markdown';
+import { titleText } from '$lib/markdown';
+import { summaryOf } from '$lib/server/rendering';
 import { currentEditor, type Kind } from '$lib/server/research';
 
 type ListRow = {
@@ -14,6 +15,10 @@ type ListRow = {
 	title: string;
 	edited_at: string;
 	excerpt: string;
+	revision_id: number;
+	title_html: string | null;
+	excerpt_html: string | null;
+	render_version: number | null;
 	revisions: number;
 	// Open problems stated in the text (it labels each one "**Open problem"),
 	// and whether the text ends with an "Open questions" index to link to.
@@ -49,6 +54,7 @@ export const load: PageServerLoad = async ({ platform, cookies }) => {
 			.prepare(
 				`SELECT p.id, p.slug, p.kind, p.state, p.problem_status, p.submitted_by, p.published_at,
 				        p.created_at, r.title, r.created_at AS edited_at, substr(r.body, 1, 2000) AS excerpt,
+				        r.id AS revision_id, r.title_html, r.excerpt_html, r.render_version,
 				        (SELECT COUNT(*) FROM post_revisions x WHERE x.post_id = p.id) AS revisions,
 				        (length(r.body) - length(replace(r.body, '**Open problem', ''))) / 14 AS open_problems,
 				        instr(r.body, '## Open questions') > 0 AS has_open_index
@@ -74,10 +80,23 @@ export const load: PageServerLoad = async ({ platform, cookies }) => {
 	return {
 		posts: posts.results.map((post) => {
 			const plain = titleText(post.title);
+			const { titleHtml, excerptHtml } = summaryOf(db, platform?.ctx, post);
 			return {
-				...post,
-				excerpt: renderExcerpt(post.excerpt, 170),
-				titleHtml: renderTitle(post.title),
+				id: post.id,
+				slug: post.slug,
+				kind: post.kind,
+				state: post.state,
+				problem_status: post.problem_status,
+				submitted_by: post.submitted_by,
+				published_at: post.published_at,
+				created_at: post.created_at,
+				title: post.title,
+				edited_at: post.edited_at,
+				revisions: post.revisions,
+				open_problems: post.open_problems,
+				has_open_index: post.has_open_index,
+				excerpt: excerptHtml,
+				titleHtml,
 				titleText: plain,
 				group: groupOf(exponentsOf.get(post.id) ?? [], plain)
 			};

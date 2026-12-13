@@ -6,6 +6,9 @@ import type Token from 'markdown-it/lib/token.mjs';
 import katex from 'katex';
 import { slugify } from './heading-ids';
 
+// NOTE: rendered pages are stored (migration 0051). After any change to the
+// output of this file, raise RENDER_VERSION in render-core.ts.
+//
 // Markdown for research posts. Raw HTML is disabled, so the output contains
 // only what markdown-it and KaTeX generate; link targets are limited to
 // http(s), mailto and in-page anchors by markdown-it's validateLink.

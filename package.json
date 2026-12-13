@@ -22,6 +22,7 @@
 		"db:pull": "sh scripts/pull-production-db.sh",
 		"editor": "node scripts/editor-token.mjs",
 		"research:import": "node scripts/import-research-drafts.mjs",
+		"research:render": "node scripts/render-research.mjs",
 		"db:migrate:remote": "wrangler d1 migrations apply manifold --remote",
 		"deploy": "npm run build && wrangler deploy"
 	},

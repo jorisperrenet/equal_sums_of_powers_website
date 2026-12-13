@@ -685,10 +685,13 @@
 							<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
 								>Category (6, 1, 6)</a
 							>
-							<a href={resolve('/research/sixth-powers/')} class="text-[#0645ad] hover:underline"
-								>Note on sixth powers</a
+							<a
+								data-sveltekit-reload
+								href={resolve('/research/sixth-powers/')}
+								class="text-[#0645ad] hover:underline">Note on sixth powers</a
 							>
 							<a
+								data-sveltekit-reload
 								href={resolve('/research/open-smaller-or-second-6-1-6/')}
 								class="text-[#0645ad] hover:underline">Is it the smallest?</a
 							>
@@ -741,6 +744,7 @@
 										</td>
 										<td class="py-1 pr-3 text-right whitespace-nowrap tabular-nums">
 											{#if row.base === 'open'}<a
+													data-sveltekit-reload
 													href={resolve('/research/open-9-1-9/')}
 													class="font-normal text-[#7a5d12] italic hover:underline">open</a
 												>{:else}{row.base}<sup>{row.id[0]}</sup>{/if}
@@ -893,6 +897,7 @@
 										<p>
 											<span class="font-bold">Research notes:</span>
 											{#each notes as post, index (post.slug)}{index ? ' · ' : ' '}<a
+													data-sveltekit-reload
 													href={resolve(`/research/${post.slug}/`)}
 													class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
 												>{/each}
@@ -902,6 +907,7 @@
 										<p>
 											<span class="font-bold">Open problems:</span>
 											{#each problems as post, index (post.slug)}{index ? ' · ' : ' '}<a
+													data-sveltekit-reload
 													href={resolve(`/research/${post.slug}/`)}
 													class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
 												>{/each}

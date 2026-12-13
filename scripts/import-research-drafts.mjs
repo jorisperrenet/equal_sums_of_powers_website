@@ -127,3 +127,14 @@ if (result.status !== 0) {
 console.log(
 	`Imported into the ${remote ? 'production' : 'local'} database:\n  ${loaded.join('\n  ')}`
 );
+
+// Typeset the new versions now, so that no visitor has to wait for it.
+const rendered = spawnSync(
+	'node',
+	['scripts/render-research.mjs', ...(remote ? ['--remote'] : [])],
+	{
+		encoding: 'utf8',
+		maxBuffer: 1 << 30
+	}
+);
+console.log((rendered.stdout || rendered.stderr).trim());
