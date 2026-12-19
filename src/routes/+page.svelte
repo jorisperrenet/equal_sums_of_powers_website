@@ -927,6 +927,8 @@
 									`/export.csv?category=${data.selectedCategory}&sort=${data.sort}${data.familyFilter ? `&k=${encodeURIComponent(data.familyFilter)}` : ''}`
 								)}
 								rel="nofollow"
+								download
+								data-sveltekit-reload
 								class="border border-[#888] bg-white px-2 py-1 text-[#0645ad] hover:bg-[#f0f0ec] hover:underline"
 								>Export CSV</a
 							>
