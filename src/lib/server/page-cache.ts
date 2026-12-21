@@ -48,6 +48,10 @@ export async function cachedPage(
 	if (
 		!cache ||
 		request.method !== 'GET' ||
+		// In-page navigation asks for a page's data (…/__data.json). SvelteKit
+		// hands that request over with the address of the page itself, so without
+		// this line it would be answered with the cached HTML of the page.
+		event.isDataRequest ||
 		NOT_A_PAGE.test(url.pathname) ||
 		[...url.searchParams.keys()].some((name) => name.startsWith('/')) ||
 		(request.headers.get('cookie') ?? '').includes(`${TOKEN_COOKIE}=`)
