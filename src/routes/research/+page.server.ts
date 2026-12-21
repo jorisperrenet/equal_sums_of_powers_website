@@ -43,7 +43,7 @@ function groupOf(exponents: number[], title: string): number {
 	return exponent >= 9 ? 9 : exponent;
 }
 
-export const load: PageServerLoad = async ({ platform, cookies }) => {
+export const load: PageServerLoad = async ({ platform, cookies, locals }) => {
 	const db = platform?.env.DB;
 	if (!db) return { posts: [] };
 	const editor = await currentEditor(db, cookies);
@@ -77,10 +77,19 @@ export const load: PageServerLoad = async ({ platform, cookies }) => {
 		exponentsOf.set(link.post_id, [...(exponentsOf.get(link.post_id) ?? []), link.exponent]);
 	}
 
+	// The typeset titles and excerpts are most of this page. Like the text of an
+	// article, they are written into the response by src/hooks.server.ts in
+	// place of a marker, so that they are not also sent as data for the browser
+	// (which made the page three times as large).
+	const typeset: Record<string, string> = {};
+	locals.researchHtml = typeset;
+
 	return {
 		posts: posts.results.map((post) => {
 			const plain = titleText(post.title);
 			const { titleHtml, excerptHtml } = summaryOf(db, platform?.ctx, post);
+			typeset[`title-${post.id}`] = titleHtml;
+			typeset[`excerpt-${post.id}`] = excerptHtml;
 			return {
 				id: post.id,
 				slug: post.slug,
@@ -95,8 +104,8 @@ export const load: PageServerLoad = async ({ platform, cookies }) => {
 				revisions: post.revisions,
 				open_problems: post.open_problems,
 				has_open_index: post.has_open_index,
-				excerpt: excerptHtml,
-				titleHtml,
+				excerpt: `<!--research:excerpt-${post.id}-->`,
+				titleHtml: `<!--research:title-${post.id}-->`,
 				titleText: plain,
 				group: groupOf(exponentsOf.get(post.id) ?? [], plain)
 			};

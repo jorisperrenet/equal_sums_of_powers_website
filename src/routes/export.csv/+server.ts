@@ -2,6 +2,7 @@ import type { D1Database } from '@cloudflare/workers-types';
 import type { RequestHandler } from './$types';
 import { ELLIPTIC_FAMILY_CATEGORY, formatFamilies, isFamilyLabel } from '$lib/elliptic-family';
 import { formatIdentity, type IdentityShape } from '$lib/identity';
+import { formatAlso, isAlsoToken, parseAlso } from '$lib/multigrade';
 import { createQueryCache } from '$lib/server/cache';
 import { REFERENCE_LINK_ORDER, foldReferences, type ReferenceLink } from '$lib/row-references';
 
@@ -18,6 +19,7 @@ type ExportRow = {
 	discovered_at: string;
 	tool_name: string | null;
 	family_k: string | null;
+	also_exponents: string | null;
 };
 
 type ResourceRow = {
@@ -58,7 +60,7 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 	// Same index-backed orderings as the leaderboard page (migration 0023).
 	const order =
 		sort === 'n'
-			? "CAST(json_extract(s.right_terms, '$[0]') AS INTEGER) ASC, s.discovered_at ASC, s.id ASC"
+			? "CAST(json_extract(s.right_terms, '$[0]') AS INTEGER) ASC, s.max_term ASC, s.discovered_at ASC, s.id ASC"
 			: sort === 'highest'
 				? 's.max_term ASC, s.discovered_at ASC, s.id ASC'
 				: 's.discovered_at DESC, s.id DESC';
@@ -69,23 +71,31 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 		hasFamilies && requestedFamily && isFamilyLabel(requestedFamily) ? requestedFamily : null;
 	const [familyCondition, familyBindings] =
 		family === null ? ['', []] : ['AND s.family_k IS NOT NULL AND s.family_k = ?', [family]];
+	// Like the leaderboard, ?also=2,6 keeps the identities that also hold for
+	// those lower exponents (src/lib/multigrade.ts).
+	const also =
+		category.format === 'equality'
+			? [...new Set((url.searchParams.get('also') ?? '').split(',').filter(isAlsoToken))]
+			: [];
+	const alsoCondition = also.map(() => 'AND s.also_exponents LIKE ?').join(' ');
+	const alsoBindings = also.map((token) => `%,${token},%`);
 	const cached = createQueryCache(platform, url.origin);
 	// Like the leaderboard page: one row per reference link, folded afterwards,
 	// with the titles taken from the reference list instead of a join per row.
 	const results = await cached(
-		`export/${category.id}/${sort}${family ? `/k=${family}` : ''}`,
+		`export/${category.id}/${sort}${family ? `/k=${family}` : ''}${also.length ? `/also=${also.join(',')}` : ''}`,
 		async () => {
 			const joined = await db
 				.prepare(
 					`SELECT s.id, s.left_terms, s.right_terms, contributor.name AS username,
-				 s.discovered_at, s.tool_text AS tool_name, s.family_k,
+				 s.discovered_at, s.tool_text AS tool_name, s.family_k, s.also_exponents,
 				 str.resource_id AS reference_id, str.role AS reference_role
 				 FROM submissions s
 				 JOIN contributors contributor ON contributor.id = s.contributor_id
 				 LEFT JOIN submission_resources str ON str.submission_id = s.id
-				 WHERE s.category_id = ? ${familyCondition} ORDER BY ${order}, ${REFERENCE_LINK_ORDER}`
+				 WHERE s.category_id = ? ${familyCondition} ${alsoCondition} ORDER BY ${order}, ${REFERENCE_LINK_ORDER}`
 				)
-				.bind(category.id, ...familyBindings)
+				.bind(category.id, ...familyBindings, ...alsoBindings)
 				.all<ExportRow & ReferenceLink>();
 			return { results: foldReferences(joined.results) };
 		}
@@ -100,8 +110,17 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 		return reference ? `${reference.title || 'Tool / source'} — ${reference.url}` : '';
 	};
 
+	// The column is there whenever some identity of the category has a lower exponent.
+	const hasAlso = results.results.some((result) => result.also_exponents) || also.length > 0;
 	const rows = [
-		csvRow(['Identity', ...(hasFamilies ? ['Family'] : []), 'Contributor', 'Date', 'Tools/Source'])
+		csvRow([
+			'Identity',
+			...(hasFamilies ? ['Family'] : []),
+			...(hasAlso ? ['Also holds for'] : []),
+			'Contributor',
+			'Date',
+			'Tools/Source'
+		])
 	];
 	for (const result of results.results) {
 		// Tools first (or the free-text tool when there is no tool reference), then sources.
@@ -117,6 +136,7 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 			csvRow([
 				formatIdentity(result.left_terms, result.right_terms, category),
 				...(hasFamilies ? [result.family_k ? formatFamilies(result.family_k) : ''] : []),
+				...(hasAlso ? [parseAlso(result.also_exponents).map(formatAlso).join(', ')] : []),
 				result.username,
 				dateOnly(result.discovered_at),
 				tool
@@ -127,7 +147,7 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 	return new Response(`${rows.join('\r\n')}\r\n`, {
 		headers: {
 			'content-type': 'text/csv; charset=utf-8',
-			'content-disposition': `attachment; filename="${category.id}${family ? `-k-${family.replace('/', '-')}` : ''}-leaderboard.csv"`,
+			'content-disposition': `attachment; filename="${category.id}${family ? `-k-${family.replace('/', '-')}` : ''}${also.length ? `-also-${also.join('-')}` : ''}-leaderboard.csv"`,
 			'cache-control': 'public, max-age=300'
 		}
 	});

@@ -33,3 +33,31 @@ body {
 	font-size: 0.8rem;
 	line-height: 1.4;
 }
+
+/* The height of the bar at the top of the page (SiteHeader.svelte) where it
+   sticks, which is from tablet width up; nothing sticks above the page below that. */
+:root {
+	--site-bar: 0px;
+}
+@media (min-width: 640px) {
+	:root {
+		--site-bar: 3.3125rem;
+	}
+	html {
+		scroll-padding-top: calc(var(--site-bar) + 2.5rem);
+	}
+}
+
+/* Table headers that stay in view (see src/lib/sticky-header.ts). The cells
+   carry the background and the line below themselves: with collapsed borders
+   the row's own background and border do not travel with a sticky cell. */
+.sticky-head {
+	overflow: visible;
+}
+.sticky-head thead th {
+	position: sticky;
+	top: var(--site-bar);
+	z-index: 1;
+	background: #e5e5e0;
+	box-shadow: 0 1px 0 #888;
+}

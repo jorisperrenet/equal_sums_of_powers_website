@@ -147,7 +147,9 @@
 		{/if}
 		{#each data.categories as category (category.id)}
 			<a
-				href={resolve(`/${category.exponent}th-powers/${category.id}/`)}
+				href={resolve(
+					`/${category.exponent}${['th', 'st', 'nd', 'rd'][category.exponent] ?? 'th'}-powers/${category.id}/`
+				)}
 				class="text-[#0645ad] hover:underline"
 				>{category.notation ??
 					`(${category.exponent}, ${category.left_count}, ${category.right_count})`}</a

@@ -8,8 +8,10 @@ import type {
 declare global {
 	namespace App {
 		interface Locals {
-			// The HTML of a research page, put into the response by src/hooks.server.ts.
-			researchHtml?: { html: string; sources: string; further: string };
+			// Typeset HTML of research pages by marker name, put into the response by
+			// src/hooks.server.ts: "html", "sources" and "further" of an article, and
+			// the titles and excerpts of the research index.
+			researchHtml?: Record<string, string>;
 		}
 		interface Platform {
 			env: {

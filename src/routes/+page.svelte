@@ -4,13 +4,17 @@
 	import { EQUAL_TERMS_FAMILY, formatFamilies } from '$lib/elliptic-family';
 	import { categoryCondition } from '$lib/category-conditions';
 	import { normalizeIdentity, type IdentityShape } from '$lib/identity';
-	import { TARGET_COUNT, TARGET_MAX, TARGET_MIN } from '$lib/target-range';
+	import { TARGET_COUNT, TARGET_MAX, TARGET_MIN, targetPossible } from '$lib/target-range';
 	import { onMount, tick } from 'svelte';
 	import 'katex/dist/katex.min.css';
 	import { referenceTitleParts } from '$lib/reference-title';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
+	import { stickyHeader } from '$lib/sticky-header';
+	import { AUTO_CATEGORY } from '$lib/auto-category';
+	import { formatAlso, parseAlso, signedForm } from '$lib/multigrade';
+	import { parseStoredTerms } from '$lib/terms';
 
 	type ArchiveHref =
 		`/${string}/${string}/` | `/${string}/${string}/?${string}` | `/${string}/${string}/#${string}`;
@@ -24,7 +28,7 @@
 	);
 
 	function initialCategory() {
-		return (form && 'categoryId' in form && form.categoryId) || data.selectedCategory;
+		return (form && 'categoryId' in form && form.categoryId) || AUTO_CATEGORY;
 	}
 
 	function initialEquation() {
@@ -39,7 +43,8 @@
 		return form?.kind === 'identity';
 	}
 
-	const contributionDraftKey = 'equal-sums-contribution-draft-v1';
+	// v2: the category now defaults to automatic detection.
+	const contributionDraftKey = 'equal-sums-contribution-draft-v2';
 	let selectedForForm = $state(initialCategory());
 	let equation = $state(initialEquation());
 	let username = $state(initialUsername());
@@ -89,6 +94,51 @@
 		new Map(data.references.map((reference) => [reference.id, reference.title]))
 	);
 	const targetValues = Array.from({ length: TARGET_COUNT }, (_, index) => index + TARGET_MIN);
+	// In an integer-target category the first row of each N on the page gets the
+	// anchor "n-<N>", which a click in the coverage table leads to.
+	let targetAnchors = $derived(
+		new Map(
+			selectedCategory?.format === 'target'
+				? data.submissions
+						.filter(
+							(submission, index) =>
+								index === 0 || submission.right_terms !== data.submissions[index - 1].right_terms
+						)
+						.map((submission) => [
+							submission.id,
+							`n-${submission.right_terms.replace(/[[\]"]/g, '')}`
+						])
+				: []
+		)
+	);
+
+	// A click on a value with solutions in the coverage table opens its page.
+	function openTarget(event: MouseEvent) {
+		const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-covered]');
+		if (cell)
+			location.assign(`${data.categoryPaths[data.selectedCategory]}?n=${cell.textContent?.trim()}`);
+	}
+
+	// Columns take the width of what they hold, so that a table with short cells
+	// needs no sideways scrolling. Only the tools column gets a fixed share, and
+	// only on a page where some row names its tool (a tool link is shown with
+	// its title, a described tool in words); source numbers such as [116] need none.
+	function toolsWidth(rows: Array<{ tool_name: string | null; tool_reference_ids: number[] }>) {
+		return rows.some(
+			(row) => row.tool_reference_ids.length > 0 || (row.tool_name?.length ?? 0) > 16
+		)
+			? 'w-64 min-w-64'
+			: '';
+	}
+
+	// The values of N that can have a solution in the selected category.
+	let possibleTargets = $derived(
+		selectedCategory
+			? targetValues.filter((n) =>
+					targetPossible(selectedCategory.exponent, selectedCategory.left_count, n)
+				)
+			: targetValues
+	);
 	let breadcrumbMarkup = $derived(
 		`<script type="application/ld+json">${JSON.stringify(
 			data.showRecent
@@ -177,7 +227,11 @@
 					resultToolName: string;
 					resultToolUrl: string;
 				}>;
-				if (draft.category && data.categories.some((category) => category.id === draft.category)) {
+				if (
+					draft.category &&
+					(draft.category === AUTO_CATEGORY ||
+						data.categories.some((category) => category.id === draft.category))
+				) {
 					selectedForForm = draft.category;
 				}
 				if (typeof draft.username === 'string') username = draft.username;
@@ -331,18 +385,54 @@
 	function categoryHref({
 		page = 1,
 		sort = data.sort === 'date' ? 'date' : null,
-		family = data.familyFilter
+		family = data.familyFilter,
+		also = currentAlso()
 	}: {
 		page?: number;
 		sort?: 'date' | null;
 		family?: string | null;
+		also?: string | null;
 	} = {}) {
 		const parameters = [
 			family ? `k=${encodeURIComponent(family)}` : '',
+			also ? `also=${also}` : '',
 			sort ? `sort=${sort}` : '',
 			page > 1 ? `page=${page}` : ''
 		].filter(Boolean);
 		return `${data.categoryPaths[data.selectedCategory]}${parameters.length ? `?${parameters.join('&')}` : ''}`;
+	}
+
+	// The ?also= value of this view: the selected lower exponents, "all" for the
+	// column alone, or nothing.
+	function currentAlso() {
+		return data.alsoFilter.length ? data.alsoFilter.join(',') : data.alsoShown ? 'all' : null;
+	}
+
+	// The link that switches one lower exponent on or off, keeping the others.
+	function alsoToggleHref(token: string) {
+		const selected = data.alsoFilter.includes(token)
+			? data.alsoFilter.filter((other) => other !== token)
+			: data.alsoOptions
+					.map((option) => option.token)
+					.filter((other) => other === token || data.alsoFilter.includes(other));
+		return categoryHref({ also: selected.length ? selected.join(',') : null });
+	}
+
+	// "-405 + 140 + 307 = -372 + 43 + 371": the signs under which the j-th powers agree.
+	// Worked out in the browser only, so that serving the page costs nothing extra.
+	function signedNote(leftTerms: string, rightTerms: string, exponent: number) {
+		const form = signedForm(parseStoredTerms(leftTerms), parseStoredTerms(rightTerms), exponent);
+		if (!form) return '';
+		const side = (terms: bigint[]) =>
+			terms
+				.map((term, index) => {
+					const base = `${term < 0n ? -term : term}${exponent > 1 ? `^${exponent}` : ''}`;
+					return index === 0
+						? `${term < 0n ? '−' : ''}${base}`
+						: `${term < 0n ? '−' : '+'} ${base}`;
+				})
+				.join(' ');
+		return `With these signs: ${side(form.left)} = ${side(form.right)}`;
 	}
 
 	function resultPageHref(page: number) {
@@ -604,6 +694,14 @@
 						<ul class="mt-2 space-y-2 text-sm leading-6 text-[#333]">
 							<li>
 								<span class="font-bold">Dec 2026.</span>
+								New category
+								<a href={data.categoryPaths['3-3-n']} class="text-[#0645ad] hover:underline"
+									>(3, 3; N)</a
+								>, sums of three cubes. Identities that also hold for a lower exponent can be listed
+								in every category, and the contribute form now finds the category itself.
+							</li>
+							<li>
+								<span class="font-bold">Dec 2026.</span>
 								First solution of
 								<a href={data.categoryPaths['6-1-6']} class="text-[#0645ad] hover:underline"
 									>(6, 1, 6)</a
@@ -763,16 +861,21 @@
 					<h1 id="recent-heading" class="font-serif text-3xl font-bold">Recent Results</h1>
 				</div>
 				<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
-					<table class="w-full min-w-[980px] border-collapse text-sm">
+					<table class="w-full border-collapse text-sm" use:stickyHeader>
 						<thead>
 							<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
-								<th class="w-36 min-w-36 border-r border-[#bbb] px-2 py-1.5 font-bold">Category</th>
-								<th class="w-full border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
-								<th class="w-40 min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold"
-									>Contributor</th
+								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
+									>Category</th
 								>
-								<th class="w-32 min-w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
-								<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools / sources</th>
+								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
+								<th class="min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
+								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
+								<th
+									class={[
+										'px-2 py-1.5 font-bold whitespace-nowrap',
+										toolsWidth(data.recentResults)
+									]}>Tools / sources</th
+								>
 							</tr>
 						</thead>
 						<tbody>
@@ -924,7 +1027,7 @@
 						<div class="flex items-center gap-3 text-sm">
 							<a
 								href={resolve(
-									`/export.csv?category=${data.selectedCategory}&sort=${data.sort}${data.familyFilter ? `&k=${encodeURIComponent(data.familyFilter)}` : ''}`
+									`/export.csv?category=${data.selectedCategory}&sort=${data.sort}${data.familyFilter ? `&k=${encodeURIComponent(data.familyFilter)}` : ''}${data.alsoFilter.length ? `&also=${data.alsoFilter.join(',')}` : ''}`
 								)}
 								rel="nofollow"
 								download
@@ -953,6 +1056,50 @@
 							: 'text-[#0645ad] hover:underline'}>Date</a
 					>
 				</nav>
+				{#if data.alsoOptions.length}
+					<nav
+						class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm"
+						aria-label="Lower exponents"
+					>
+						<span
+							class="hover-note font-bold"
+							role="button"
+							tabindex="0"
+							data-note="Multigrade identities: the same terms also give equal sums for a lower exponent k. (±) means only after changing the signs of some terms. Select one or more to list those identities."
+							>Also holds for:</span
+						>
+						{#each data.alsoOptions as option (option.token)}
+							{@const selected = data.alsoFilter.includes(option.token)}
+							<a
+								href={resolve(alsoToggleHref(option.token) as ArchiveHref)}
+								rel="nofollow"
+								aria-current={selected ? 'true' : undefined}
+								class={[
+									'inline-flex items-baseline gap-1.5 border px-2 py-0.5',
+									selected
+										? 'border-[#555] bg-[#e5e5e0] font-bold text-[#202020]'
+										: 'border-[#aaa] bg-white text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
+								]}
+								>{formatAlso(option)}
+								<span class="text-xs font-normal text-[#666]"
+									>{option.solution_count.toLocaleString('en-US')}</span
+								></a
+							>
+						{/each}
+						{#if data.alsoShown}
+							<a
+								href={resolve(categoryHref({ also: null }) as ArchiveHref)}
+								class="text-[#0645ad] hover:underline">Clear</a
+							>
+						{:else}
+							<a
+								href={resolve(categoryHref({ also: 'all' }) as ArchiveHref)}
+								rel="nofollow"
+								class="text-[#0645ad] hover:underline">Show as a column</a
+							>
+						{/if}
+					</nav>
+				{/if}
 
 				{#if selectedCategory?.format === 'target'}
 					<div class="mt-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
@@ -961,26 +1108,36 @@
 						</p>
 						<p class="mt-2 text-sm leading-6">
 							The integer target is restricted to <strong>{TARGET_MIN} ≤ N ≤ {TARGET_MAX}</strong>.
-							{data.targetCoverage.length} of {TARGET_COUNT} target values currently have at least one
-							result.
+							{#if possibleTargets.length < targetValues.length}
+								Three cubes never sum to a number of the form 9<i>m</i> + 4 or 9<i>m</i> + 5, and 0 has
+								only cancelling representations, so those values are left out.
+							{/if}
+							{data.targetCoverage.length.toLocaleString('en-US')} of {possibleTargets.length.toLocaleString(
+								'en-US'
+							)}
+							{possibleTargets.length < targetValues.length ? 'possible' : ''} target values currently
+							have at least one result.
 						</p>
 						<details class="mt-3">
 							<summary class="cursor-pointer text-sm font-bold text-[#0645ad] hover:underline"
 								>Show the N coverage table</summary
 							>
 							<p class="mt-2 text-xs text-[#666]">
-								Dark cells have at least one recorded solution.
+								Dark cells have at least one recorded solution; click one to go to its solutions.
 							</p>
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 							<div
+								onclick={openTarget}
 								class="mt-2 grid max-h-[32rem] grid-cols-[repeat(10,minmax(0,1fr))] overflow-y-auto border border-[#bbb] text-center text-[10px] sm:grid-cols-[repeat(20,minmax(0,1fr))]"
 							>
-								{#each targetValues as n (n)}
+								{#each possibleTargets as n (n)}
 									<div
+										data-covered={targetCoverage.has(n) ? '' : undefined}
 										title={targetCoverage.has(n)
 											? `N=${n}: ${targetCoverage.get(n)} solution(s)`
 											: `N=${n}: not found`}
 										class={targetCoverage.has(n)
-											? 'border-r border-b border-[#bbb] bg-[#555] px-0.5 py-1 text-white'
+											? 'cursor-pointer border-r border-b border-[#bbb] bg-[#555] px-0.5 py-1 text-white hover:bg-[#222]'
 											: 'border-r border-b border-[#ddd] bg-white px-0.5 py-1 text-[#777]'}
 									>
 										{n}
@@ -1065,20 +1222,30 @@
 
 				{#if data.submissions.length}
 					<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
-						<table class="w-full min-w-[850px] border-collapse text-sm">
+						<table class="w-full border-collapse text-sm" use:stickyHeader>
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
-									<th class="w-full border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
+									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
 									{#if data.families.length}
-										<th class="w-24 min-w-24 border-r border-[#bbb] px-2 py-1.5 font-bold"
+										<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
 											>Family</th
 										>
 									{/if}
-									<th class="w-40 min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold"
-										>Contributor</th
+									{#if data.alsoShown}
+										<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
+											>Also holds for</th
+										>
+									{/if}
+									<th class="min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
+									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
+										>Date</th
 									>
-									<th class="w-32 min-w-32 border-r border-[#bbb] px-2 py-1.5 font-bold">Date</th>
-									<th class="w-64 min-w-64 px-2 py-1.5 font-bold">Tools / sources</th>
+									<th
+										class={[
+											'px-2 py-1.5 font-bold whitespace-nowrap',
+											toolsWidth(data.submissions)
+										]}>Tools / sources</th
+									>
 								</tr>
 							</thead>
 							<tbody>
@@ -1089,7 +1256,8 @@
 										selectedCategory!
 									)}
 									<tr
-										class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
+										id={targetAnchors.get(submission.id)}
+										class="scroll-mt-4 border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
 									>
 										<td
 											class="border-r border-[#ddd] px-2 py-2 font-serif text-base whitespace-nowrap"
@@ -1134,6 +1302,24 @@
 											<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
 												>{submission.family_k ? formatFamilies(submission.family_k) : ''}</td
 											>
+										{/if}
+										{#if data.alsoShown}
+											<td class="border-r border-[#ddd] px-2 py-2">
+												{#each parseAlso(submission.also_exponents) as also, index (also.exponent)}
+													{index ? ', ' : ''}{#if also.signed}<span
+															class="hover-note whitespace-nowrap"
+															role="button"
+															tabindex="0"
+															data-note={browser
+																? signedNote(
+																		submission.left_terms,
+																		submission.right_terms,
+																		also.exponent
+																	)
+																: undefined}>{formatAlso(also)}</span
+														>{:else}<span class="whitespace-nowrap">{formatAlso(also)}</span>{/if}
+												{/each}
+											</td>
 										{/if}
 										<td class="border-r border-[#ddd] px-2 py-2">{submission.username}</td>
 										<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
@@ -1226,7 +1412,7 @@
 
 				{#if data.searchClaims.length}
 					<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
-						<table class="w-full min-w-[1480px] border-collapse text-sm">
+						<table class="w-full min-w-[1480px] border-collapse text-sm" use:stickyHeader>
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold">Category</th>
@@ -1454,10 +1640,12 @@
 					class="border-t border-[#aaa] p-4 sm:p-5"
 				>
 					<p class="mb-4 text-sm leading-6 text-[#444]">
-						Choose a category and enter one equation per line, up to 100 at a time. Powers may be
-						omitted. Invalid, disallowed non-primitive, and duplicate identities are skipped; every
-						exact new identity is published. Non-primitive identities are allowed only for (<i>n</i
-						>, <i>k</i>; <i>N</i>) with <i>N</i> ≠ 0.
+						Enter one equation per line, up to 100 at a time. Powers may be omitted. The category is
+						detected from the equation, and an identity that belongs to several categories is added
+						to each of them; you can also choose one category. Invalid, disallowed non-primitive,
+						and duplicate identities are skipped; every exact new identity is published.
+						Non-primitive identities are allowed only for (<i>n</i>, <i>k</i>; <i>N</i>) with
+						<i>N</i> ≠ 0.
 					</p>
 					<div class="grid gap-4 md:grid-cols-[220px_180px_1fr]">
 						<label class="block text-sm font-bold">
@@ -1468,6 +1656,7 @@
 								onchange={chooseCategory}
 								class="mt-1 block w-full border border-[#888] bg-white px-2 py-2 font-normal"
 							>
+								<option value={AUTO_CATEGORY}>Detect automatically</option>
 								{#each exponentGroups as group (group.exponent)}
 									<optgroup label={`${ordinal(group.exponent)} powers`}>
 										{#each group.categories as category (category.id)}
@@ -1501,7 +1690,10 @@
 								class="mt-1 block w-full border border-[#888] px-2 py-2 font-mono font-normal"
 							></textarea>
 							<span class="mt-1 block font-normal text-[#666]">
-								{#if examples[selectedForForm]}
+								{#if selectedForForm === AUTO_CATEGORY}
+									Examples: <code>144^5 = 133^5 + 110^5 + 84^5 + 27^5</code>, or without powers
+									<code>3 + 19 + 22 = 10 + 15 + 23</code>
+								{:else if examples[selectedForForm]}
 									Example: <code>{examples[selectedForForm]}</code>
 								{:else}
 									Format: <code

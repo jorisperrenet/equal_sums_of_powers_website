@@ -19,7 +19,10 @@ import {
 	type RowReferences
 } from '$lib/row-references';
 import { loadPostsForCategory } from '$lib/server/research';
+import { AUTO_CATEGORY } from '$lib/auto-category';
+import { matchCategories, type CategoryMatch } from '$lib/server/auto-category';
 import { parseAndVerify, type CategoryShape } from '$lib/server/equations';
+import { alsoExponents, isAlsoToken, serializeAlso } from '$lib/multigrade';
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
 import { serializeTerms } from '$lib/terms';
 import type { D1Database } from '@cloudflare/workers-types';
@@ -52,6 +55,11 @@ type CategoryRow = CategoryShape & {
 	submission_count: number;
 };
 
+// One selectable lower exponent of a category: "2", or "1s" when it holds only with signs.
+type AlsoOption = { token: string; exponent: number; signed: boolean; solution_count: number };
+// The ?also= value that shows the column without filtering.
+const ALSO_ALL = 'all';
+
 type SubmissionRow = {
 	id: string;
 	category_id: string;
@@ -63,6 +71,7 @@ type SubmissionRow = {
 	created_at: string;
 	date_note: string | null;
 	family_k: string | null;
+	also_exponents: string | null;
 } & RowReferences;
 
 // A row as the queries return it: once per reference link, before folding.
@@ -95,6 +104,7 @@ type SearchClaimRow = {
 
 type PageStart = {
 	k: number | string | null;
+	max_term: number | string;
 	discovered_at: string;
 	id: string;
 };
@@ -217,7 +227,7 @@ async function getCategories(db: D1Database) {
 }
 
 export const load: PageServerLoad = async ({ platform, url }) => {
-	const pageSize = 100;
+	const pageSize = 200;
 	const db = platform?.env.DB;
 	const legacyCategory = url.searchParams.get('category');
 	const pathMatch = url.pathname.match(/^\/(?:\d+(?:st|nd|rd|th)-powers)\/([^/]+)\/?$/);
@@ -236,6 +246,9 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			targetCoverage: [],
 			families: [] as FamilyRow[],
 			familyFilter: null as string | null,
+			alsoOptions: [] as AlsoOption[],
+			alsoFilter: [] as string[],
+			alsoShown: false,
 			selectedCategory: '7-4-4',
 			showRecent,
 			notationFormulas,
@@ -301,8 +314,68 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const familyFilter = families.some((family) => family.k === requestedFamily)
 		? requestedFamily
 		: null;
-	const filteredCount =
+	// A family filter is answered from the partial indexes of migration 0030.
+	const [familyCondition, familyBindings] =
 		familyFilter === null
+			? ['', []]
+			: ['AND family_k IS NOT NULL AND family_k = ?', [familyFilter]];
+	const familyKey = familyFilter === null ? '' : `/k=${familyFilter}`;
+	// The lower exponents for which identities of this category also hold
+	// (src/lib/multigrade.ts), with the number of identities for each. They are
+	// counted within the family when one is selected.
+	const alsoGroups =
+		selectedCategoryRow?.format === 'equality' && !showRecent
+			? await cached(`also/${selectedCategory}${familyKey}`, async () => {
+					const result = await db
+						.prepare(
+							`SELECT also_exponents AS tokens, COUNT(*) AS solution_count
+							 FROM submissions
+							 WHERE category_id = ? ${familyCondition} AND also_exponents IS NOT NULL
+							 GROUP BY also_exponents`
+						)
+						.bind(selectedCategory, ...familyBindings)
+						.all<{ tokens: string; solution_count: number }>();
+					return result.results.map(({ tokens, solution_count }) => ({
+						tokens: tokens.split(',').filter(Boolean),
+						solution_count
+					}));
+				})
+			: [];
+	const alsoCounts = new Map<string, number>();
+	for (const group of alsoGroups) {
+		for (const token of group.tokens) {
+			alsoCounts.set(token, (alsoCounts.get(token) ?? 0) + group.solution_count);
+		}
+	}
+	const alsoOptions: AlsoOption[] = [...alsoCounts]
+		.map(([token, solution_count]) => ({
+			token,
+			exponent: Number.parseInt(token, 10),
+			signed: token.endsWith('s'),
+			solution_count
+		}))
+		.sort(
+			(left, right) => left.exponent - right.exponent || Number(left.signed) - Number(right.signed)
+		);
+	// ?also=2,6 keeps the identities that hold for all of those exponents too;
+	// ?also=all shows the column without narrowing the list.
+	const requestedAlso = url.searchParams.get('also');
+	const alsoFilter =
+		requestedAlso === null || requestedAlso === ALSO_ALL
+			? []
+			: alsoOptions
+					.filter(({ token }) => requestedAlso.split(',').includes(token) && isAlsoToken(token))
+					.map(({ token }) => token);
+	const alsoParameter = alsoFilter.length
+		? alsoFilter.join(',')
+		: requestedAlso === ALSO_ALL && alsoOptions.length
+			? ALSO_ALL
+			: null;
+	const filteredCount = alsoFilter.length
+		? alsoGroups
+				.filter((group) => alsoFilter.every((token) => group.tokens.includes(token)))
+				.reduce((sum, group) => sum + group.solution_count, 0)
+		: familyFilter === null
 			? selectedCount
 			: (families.find((family) => family.k === familyFilter)?.solution_count ?? 0);
 	const requestedPage = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
@@ -314,32 +387,38 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		const canonicalPath = categoryPath(selectedCategoryRow);
 		const normalized = new URLSearchParams();
 		if (familyFilter) normalized.set('k', familyFilter);
+		if (alsoParameter) normalized.set('also', alsoParameter);
 		if (requestedSort === 'date') normalized.set('sort', 'date');
 		if (page > 1) normalized.set('page', String(page));
-		const normalizedUrl = `${canonicalPath}${normalized.size ? `?${normalized}` : ''}`;
+		// The comma of ?also=1,3 stays readable.
+		const normalizedUrl = `${canonicalPath}${normalized.size ? `?${normalized.toString().replaceAll('%2C', ',')}` : ''}`;
 		const invalidSort = requestedSort !== null && requestedSort !== 'date';
 		const invalidPage =
 			url.searchParams.has('page') && (url.searchParams.get('page') !== String(page) || page === 1);
 		const invalidFamily = requestedFamily !== null && requestedFamily !== familyFilter;
+		const invalidAlso = requestedAlso !== alsoParameter;
 		if (
 			legacyCategory ||
 			url.pathname !== canonicalPath ||
 			invalidSort ||
 			invalidPage ||
 			invalidFamily ||
+			invalidAlso ||
 			url.searchParams.has('view')
 		) {
 			redirect(308, normalizedUrl);
 		}
 	}
 	// Each ordering matches an index on submissions exactly, including the id
-	// tie-breaker, so only the requested page is read. `max_term` and the
+	// tie-breaker, so only the requested page is read. An integer-target table
+	// lists the solutions of one N from the smallest largest term up (the index
+	// of migration 0056). `max_term` and the
 	// canonical timestamps are maintained by triggers (migration 0023). The
 	// page is selected from the bare table first so that joins run only for the
 	// rows shown.
 	const submissionOrder = (prefix: string) =>
 		sort === 'n'
-			? `CAST(json_extract(${prefix}right_terms, '$[0]') AS INTEGER) ASC, ${prefix}discovered_at ASC, ${prefix}id ASC`
+			? `CAST(json_extract(${prefix}right_terms, '$[0]') AS INTEGER) ASC, ${prefix}max_term ASC, ${prefix}discovered_at ASC, ${prefix}id ASC`
 			: sort === 'highest'
 				? `${prefix}max_term ASC, ${prefix}discovered_at ASC, ${prefix}id ASC`
 				: `${prefix}discovered_at DESC, ${prefix}id DESC`;
@@ -358,33 +437,65 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 				: null;
 	const startCondition =
 		sort === 'n'
-			? `${leadingKey} >= ? AND (${leadingKey} > ? OR (discovered_at, id) >= (?, ?))`
+			? `${leadingKey} >= ? AND (${leadingKey} > ? OR (max_term, discovered_at, id) >= (?, ?, ?))`
 			: sort === 'highest'
 				? '(max_term, discovered_at, id) >= (?, ?, ?)'
 				: '(discovered_at, id) <= (?, ?)';
 	const startBindings = (start: PageStart) =>
 		sort === 'n'
-			? [start.k, start.k, start.discovered_at, start.id]
+			? [start.k, start.k, start.max_term, start.discovered_at, start.id]
 			: sort === 'highest'
 				? [start.k, start.discovered_at, start.id]
 				: [start.discovered_at, start.id];
-	// A family filter is answered from the partial indexes of migration 0030.
-	const [familyCondition, familyBindings] =
-		familyFilter === null
-			? ['', []]
-			: ['AND family_k IS NOT NULL AND family_k = ?', [familyFilter]];
-	const filterKey = familyFilter === null ? '' : `/k=${familyFilter}`;
+	// The stored value is a list between commas, so each token is one LIKE.
+	const filterCondition = `${familyCondition} ${alsoFilter.map(() => 'AND also_exponents LIKE ?').join(' ')}`;
+	const filterBindings = [...familyBindings, ...alsoFilter.map((token) => `%,${token},%`)];
+	const filterKey = `${familyKey}${alsoFilter.length ? `/also=${alsoFilter.join(',')}` : ''}`;
 	const pageStarts = () =>
 		cached(`page-starts/${selectedCategory}/${sort}${filterKey}`, async () => {
 			const keys = await db
 				.prepare(
-					`SELECT ${leadingKey ?? 'NULL'} AS k, discovered_at, id FROM submissions
-					 WHERE category_id = ? ${familyCondition} ORDER BY ${submissionOrder('')}`
+					`SELECT ${leadingKey ?? 'NULL'} AS k, max_term, discovered_at, id FROM submissions
+					 WHERE category_id = ? ${filterCondition} ORDER BY ${submissionOrder('')}`
 				)
-				.bind(selectedCategory, ...familyBindings)
+				.bind(selectedCategory, ...filterBindings)
 				.all<PageStart>();
 			return keys.results.filter((_, index) => index % pageSize === 0);
 		});
+	// ?n=123 on an integer-target category (a click in the coverage table) leads
+	// to the page on which the rows of N = 123 begin, and to the first of them.
+	// The page comes from the cached list of page starts: it is the last page
+	// that starts below N, or the next one when that page starts with the very
+	// first row of N (one index lookup tells which).
+	const jump = url.searchParams.get('n');
+	if (jump !== null && selectedCategoryRow?.format === 'target' && requested) {
+		const target = /^\d{1,4}$/.test(jump) ? Number(jump) : null;
+		let jumpPage = 1;
+		if (target !== null && sort === 'n' && !filterKey) {
+			const starts = await pageStarts();
+			let before = -1;
+			starts.forEach((start, index) => {
+				if (Number(start.k) < target) before = index;
+			});
+			jumpPage = Math.max(before, 0) + 1;
+			const next = starts[before + 1];
+			if (before >= 0 && next && Number(next.k) === target) {
+				const first = await db
+					.prepare(
+						`SELECT id FROM submissions
+						 WHERE category_id = ? AND CAST(json_extract(right_terms, '$[0]') AS INTEGER) = ?
+						 ORDER BY max_term ASC, discovered_at ASC, id ASC LIMIT 1`
+					)
+					.bind(selectedCategory, target)
+					.first<string>('id');
+				if (first === next.id) jumpPage += 1;
+			}
+		}
+		redirect(
+			302,
+			`${categoryPath(selectedCategoryRow)}${jumpPage > 1 ? `?page=${jumpPage}` : ''}${target !== null ? `#n-${target}` : ''}`
+		);
+	}
 	const loadPage = async () => {
 		const start = page > 1 ? (await pageStarts())[page - 1] : undefined;
 		const [selection, bindings] = start
@@ -397,14 +508,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			.prepare(
 				`SELECT s.id, s.category_id, contributor.name AS username, s.left_terms, s.right_terms,
 				 s.tool_text AS tool_name,
-				 s.discovered_at AS created_at, s.date_note, s.family_k,
+				 s.discovered_at AS created_at, s.date_note, s.family_k, s.also_exponents,
 				 str.resource_id AS reference_id, str.role AS reference_role
-				 FROM (SELECT * FROM submissions WHERE category_id = ? ${familyCondition} ${selection}) s
+				 FROM (SELECT * FROM submissions WHERE category_id = ? ${filterCondition} ${selection}) s
 				 JOIN contributors contributor ON contributor.id = s.contributor_id
 				 LEFT JOIN submission_resources str ON str.submission_id = s.id
 				 ORDER BY ${submissionOrder('s.')}, ${REFERENCE_LINK_ORDER}`
 			)
-			.bind(selectedCategory, ...familyBindings, ...bindings)
+			.bind(selectedCategory, ...filterBindings, ...bindings)
 			.all<JoinedRow<SubmissionRow>>();
 		// One row per reference link of the page's rows (an index lookup per
 		// row, no join to resources: titles come from the cached reference list).
@@ -519,6 +630,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		targetCoverage: targetCoverage.results,
 		families,
 		familyFilter,
+		alsoOptions,
+		alsoFilter,
+		// The column appears once a filter or ?also=all asks for it.
+		alsoShown: alsoParameter !== null,
 		selectedCategory,
 		sort,
 		showRecent,
@@ -536,7 +651,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		categoryPaths: Object.fromEntries(
 			categories.map((category) => [category.id, categoryPath(category)])
 		),
-		noindex: requestedSort === 'date'
+		// Filtered lists of lower exponents are views of the category, not pages of their own.
+		noindex: requestedSort === 'date' || alsoParameter !== null
 	};
 };
 
@@ -638,14 +754,16 @@ export const actions: Actions = {
 			});
 		}
 
-		const category = await db
-
-			.prepare(
-				'SELECT id, exponent, left_count, right_count, format, notation FROM categories WHERE id = ?'
-			)
-			.bind(categoryId)
-			.first<CategoryShape>();
-		if (!category)
+		// Without a chosen category every line goes to all the categories it
+		// belongs to (src/lib/server/auto-category.ts).
+		const automatic = categoryId === AUTO_CATEGORY;
+		const allCategories = (
+			await db
+				.prepare('SELECT id, exponent, left_count, right_count, format, notation FROM categories')
+				.all<CategoryShape>()
+		).results;
+		const chosenCategory = allCategories.find((category) => category.id === categoryId);
+		if (!automatic && !chosenCategory)
 			return fail(400, {
 				kind: 'identity' as const,
 				message: 'Choose a valid category.',
@@ -654,74 +772,106 @@ export const actions: Actions = {
 				equationInput
 			});
 
-		const verifiedResults: Array<{
-			left: bigint[];
-			right: bigint[];
+		type VerifiedResult = {
+			category: CategoryShape;
 			serializedLeft: string;
 			serializedRight: string;
 			key: string;
 			familyK: string | null;
-		}> = [];
+			alsoExponents: string | null;
+			line: number;
+		};
+		const verifiedResults: VerifiedResult[] = [];
 		const seenKeys = new Set<string>();
-		let skippedCount = 0;
-		let firstSkippedReason = '';
+		// A line is skipped when it adds nothing to any category.
+		const lineOutcome = equationLines.map(() => ({ candidates: 0, reason: '' }));
 		for (const [index, line] of equationLines.entries()) {
+			let matches: CategoryMatch[];
 			try {
-				const verified = parseAndVerify(line, category);
+				if (automatic) {
+					const found = matchCategories(line, allCategories);
+					if (!found.matches.length) throw new Error(found.reason);
+					matches = found.matches;
+				} else {
+					matches = [
+						{ category: chosenCategory!, verified: parseAndVerify(line, chosenCategory!) }
+					];
+				}
+			} catch (error) {
+				lineOutcome[index].reason =
+					error instanceof Error ? error.message : 'That equation could not be verified.';
+				continue;
+			}
+			for (const { category, verified } of matches) {
 				// (4, 1, 4) records only the solutions in an elliptic-curve family.
 				const familyK =
 					category.id === ELLIPTIC_FAMILY_CATEGORY
 						? ellipticFamilies(verified.left[0], verified.right)
 						: null;
 				if (category.id === ELLIPTIC_FAMILY_CATEGORY && familyK === null) {
-					throw new Error(
-						'This category records only solutions in an elliptic-curve family, with e = a + k³(b + c + d) for a rational k or with two equal terms, and this one is in neither.'
-					);
+					lineOutcome[index].reason ||=
+						'(4, 1, 4) records only solutions in an elliptic-curve family, with e = a + k³(b + c + d) for a rational k or with two equal terms, and this one is in neither.';
+					continue;
 				}
 				const serializedLeft = serializeTerms(verified.left);
 				const serializedRight = serializeTerms(verified.right);
-				const key = identityKey(serializedLeft, serializedRight, category);
+				const key = `${category.id}\u0000${identityKey(serializedLeft, serializedRight, category)}`;
 				if (seenKeys.has(key)) {
-					skippedCount++;
-					firstSkippedReason ||= `Line ${index + 1}: the identity occurs more than once in this paste.`;
+					lineOutcome[index].reason ||= 'the identity occurs more than once in this paste.';
 					continue;
 				}
 				seenKeys.add(key);
+				lineOutcome[index].candidates += 1;
 				verifiedResults.push({
-					...verified,
+					category,
 					serializedLeft,
 					serializedRight,
 					key,
-					familyK
+					familyK,
+					alsoExponents:
+						category.format === 'equality' || category.format === undefined
+							? serializeAlso(alsoExponents(verified.left, verified.right, category.exponent))
+							: null,
+					line: index
 				});
-			} catch (error) {
-				const reason =
-					error instanceof Error ? error.message : 'That equation could not be verified.';
-				skippedCount++;
-				firstSkippedReason ||= `Line ${index + 1}: ${reason}`;
 			}
 		}
-		// One index lookup per line on submissions_by_category_identity (migration
-		// 0025), in chunks that stay under D1's limit of 100 bound parameters.
-		const candidateKeys = verifiedResults.map((result) => result.key);
+		// One index lookup per identity on submissions_by_category_identity
+		// (migration 0025), per category and in chunks that stay under D1's limit
+		// of 100 bound parameters.
 		const existingKeys = new Set<string>();
-		for (let start = 0; start < candidateKeys.length; start += 90) {
-			const chunk = candidateKeys.slice(start, start + 90);
-			const existing = await db
-				.prepare(
-					`SELECT identity_key FROM submissions
-					 WHERE category_id = ? AND identity_key IN (${chunk.map(() => '?').join(', ')})`
-				)
-				.bind(category.id, ...chunk)
-				.all<{ identity_key: string }>();
-			for (const result of existing.results) existingKeys.add(result.identity_key);
+		const byCategory = new Map<string, VerifiedResult[]>();
+		for (const result of verifiedResults) {
+			byCategory.set(result.category.id, [...(byCategory.get(result.category.id) ?? []), result]);
+		}
+		for (const [id, results] of byCategory) {
+			const keys = results.map((result) => result.key.slice(id.length + 1));
+			for (let start = 0; start < keys.length; start += 90) {
+				const chunk = keys.slice(start, start + 90);
+				const existing = await db
+					.prepare(
+						`SELECT identity_key FROM submissions
+						 WHERE category_id = ? AND identity_key IN (${chunk.map(() => '?').join(', ')})`
+					)
+					.bind(id, ...chunk)
+					.all<{ identity_key: string }>();
+				for (const result of existing.results)
+					existingKeys.add(`${id}\u0000${result.identity_key}`);
+			}
 		}
 		const newResults = verifiedResults.filter((result) => {
 			if (!existingKeys.has(result.key)) return true;
-			skippedCount++;
-			firstSkippedReason ||= 'At least one result is already on the leaderboard.';
+			lineOutcome[result.line].candidates -= 1;
+			lineOutcome[result.line].reason ||= 'the result is already on the leaderboard.';
 			return false;
 		});
+		const skipped = lineOutcome
+			.map((outcome, index) => ({ ...outcome, index }))
+			.filter((outcome) => outcome.candidates === 0);
+		const skippedCount = skipped.length;
+		const firstSkippedReason = skipped.length
+			? `Line ${skipped[0].index + 1}: ${skipped[0].reason}`
+			: '';
 		if (newResults.length === 0) {
 			return fail(409, {
 				kind: 'identity' as const,
@@ -736,19 +886,20 @@ export const actions: Actions = {
 			const submissionIds = newResults.map(() => crypto.randomUUID());
 			const statement = db.prepare(
 				`INSERT INTO submissions
-					 (id, category_id, contributor_id, left_terms, right_terms, tool_text, family_k)
-					 SELECT ?, ?, id, ?, ?, ?, ? FROM contributors WHERE name = ?`
+					 (id, category_id, contributor_id, left_terms, right_terms, tool_text, family_k, also_exponents)
+					 SELECT ?, ?, id, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
 			);
 			const statements = [
 				db.prepare('INSERT OR IGNORE INTO contributors (name) VALUES (?)').bind(username),
 				...newResults.map((verified, index) =>
 					statement.bind(
 						submissionIds[index],
-						category.id,
+						verified.category.id,
 						verified.serializedLeft,
 						verified.serializedRight,
 						resultToolUrl ? null : resultToolName || null,
 						verified.familyK,
+						verified.alsoExponents,
 						username
 					)
 				)
@@ -786,8 +937,22 @@ export const actions: Actions = {
 			throw error;
 		}
 
+		// "2 to (5, 1, 4) and 2 to (5, 5; N)", in the order the categories first occur.
+		const addedPerCategory = new Map<string, { category: CategoryShape; count: number }>();
+		for (const { category } of newResults) {
+			const entry = addedPerCategory.get(category.id) ?? { category, count: 0 };
+			entry.count += 1;
+			addedPerCategory.set(category.id, entry);
+		}
+		const categoryName = (category: CategoryShape) =>
+			category.notation ??
+			`(${category.exponent}, ${category.left_count}, ${category.right_count})`;
+		const destinations = [...addedPerCategory.values()]
+			.map(({ category, count }) => `${count} to ${categoryName(category)}`)
+			.join(', ');
+
 		notify(event, {
-			subject: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} added to (${category.id.replaceAll('-', ',')})`,
+			subject: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} added: ${destinations}`,
 			by: `${username} (visitor)`,
 			path: '/',
 			details: [
@@ -795,12 +960,15 @@ export const actions: Actions = {
 				...equationLines.slice(0, 20).map((line) => line.slice(0, 300))
 			]
 		});
-		indexNow(event, ['/', categoryPath(category)]);
+		indexNow(event, [
+			'/',
+			...[...addedPerCategory.values()].map(({ category }) => categoryPath(category))
+		]);
 
 		return {
 			kind: 'identity' as const,
 			success: true,
-			message: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} verified exactly and added to the public leaderboard.${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? 'line was' : 'lines were'} skipped because they were invalid or duplicated.` : ''}`,
+			message: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} verified exactly and added to the public leaderboard (${destinations}).${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? 'line was' : 'lines were'} skipped because they were invalid or duplicated.` : ''}`,
 			categoryId,
 			username: '',
 			equationInput: ''

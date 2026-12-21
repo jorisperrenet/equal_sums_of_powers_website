@@ -1,0 +1,6 @@
+-- (3, 3; N), a later part: {ROWS} more solutions of x^3 + y^3 + z^3 = N for {NS}
+-- values of N, with the same sources, verification and credit rules as the
+-- first part (migration 0057). The parts are separate files, applied a day
+-- apart, so that each stays below D1's free limit of 100,000 rows written a day.
+--
+-- Inserts only, guarded by category and terms, with deterministic ids.

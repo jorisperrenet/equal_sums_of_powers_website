@@ -3,7 +3,10 @@
 	import { resolve } from '$app/paths';
 
 	// The bar at the top of every page. `links` adds page-specific links after
-	// the section links; `children` is rendered under the bar, inside the header.
+	// the section links; `children` is rendered under the bar. From tablet width
+	// up the bar stays at the top of the window while the page scrolls (it is
+	// one line there; its height is --site-bar in layout.css, which the sticky
+	// table headers sit below). What is under the bar scrolls away as before.
 	let {
 		active,
 		links,
@@ -21,7 +24,7 @@
 	] as const;
 </script>
 
-<header class="border-b border-[#b9b9b4] bg-white">
+<header class="site-bar top-0 z-20 border-b border-[#b9b9b4] bg-white sm:sticky">
 	<div
 		class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6"
 	>
@@ -56,5 +59,9 @@
 			{@render links?.()}
 		</nav>
 	</div>
-	{@render children?.()}
 </header>
+{#if children}
+	<div class="border-b border-[#b9b9b4] bg-white">
+		{@render children()}
+	</div>
+{/if}

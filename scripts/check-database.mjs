@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ELLIPTIC_FAMILY_CATEGORY, ellipticFamilies } from '../src/lib/elliptic-family.ts';
+import { alsoExponents, serializeAlso } from '../src/lib/multigrade.ts';
 import { MAX_TERM_DIGITS, parseStoredTerms } from '../src/lib/terms.ts';
 
 const wrangler = fileURLToPath(
@@ -59,6 +60,18 @@ const hasMigration0030 =
 	)[0]?.count > 0;
 const familyKs = hasMigration0030
 	? new Map(execute(`SELECT id, family_k FROM submissions`).map((row) => [row.id, row.family_k]))
+	: new Map();
+// The also_exponents column of the multigrade migration.
+const hasAlsoExponents =
+	execute(
+		`SELECT COUNT(*) AS count FROM pragma_table_info('submissions') WHERE name = 'also_exponents'`
+	)[0]?.count > 0;
+const storedAlso = hasAlsoExponents
+	? new Map(
+			execute(`SELECT id, also_exponents FROM submissions WHERE also_exponents IS NOT NULL`).map(
+				(row) => [row.id, row.also_exponents]
+			)
+		)
 	: new Map();
 const identityKeys = hasMigration0025
 	? new Map(
@@ -195,6 +208,15 @@ for (const row of rows) {
 			fail(row, 'is in (4, 1, 4) but has no k with e = a + k³(b + c + d) and no two equal terms');
 		}
 	}
+	if (hasAlsoExponents) {
+		// The lower exponents an identity of an equality category also holds for.
+		const expectedAlso =
+			row.format === 'equality' ? serializeAlso(alsoExponents(left, right, row.exponent)) : null;
+		const actualAlso = storedAlso.get(row.id) ?? null;
+		if (actualAlso !== expectedAlso) {
+			fail(row, `also_exponents is ${actualAlso} but should be ${expectedAlso}`);
+		}
+	}
 
 	let bases;
 	let leftSum;
@@ -309,8 +331,9 @@ for (const resource of resourceCounts) {
 	}
 }
 
-if (Number(claimCount) > 20) {
-	failures.push(`search_claims: contains ${claimCount} rows; maximum is 20`);
+// The same number as in the trigger search_claims_maximum_rows (migration 0049).
+if (Number(claimCount) > 500) {
+	failures.push(`search_claims: contains ${claimCount} rows; maximum is 500`);
 }
 
 if (failures.length) {
@@ -320,5 +343,5 @@ if (failures.length) {
 }
 
 console.log(
-	`Database audit passed: ${rows.length} submissions, ${categories.length} category counts, ${coverage.length} target coverage rows${hasMigration0025 ? `, identity keys and ${resourceCounts.length} resource counts` : ''}${hasMigration0030 ? ', family k' : ''} checked (${remote ? 'remote' : 'local'} D1).`
+	`Database audit passed: ${rows.length} submissions, ${categories.length} category counts, ${coverage.length} target coverage rows${hasMigration0025 ? `, identity keys and ${resourceCounts.length} resource counts` : ''}${hasMigration0030 ? ', family k' : ''}${hasAlsoExponents ? ', lower exponents' : ''} checked (${remote ? 'remote' : 'local'} D1).`
 );

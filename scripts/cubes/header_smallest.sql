@@ -1,0 +1,44 @@
+-- A new category (3, 3; N): sums of three cubes, x^3 + y^3 + z^3 = N for
+-- 1 <= N <= 2500, in the same form as (5, 5; N). Asked for by the site owner on
+-- 21 December 2026, after a suggestion by a correspondent.
+--
+-- This migration holds {ROWS} identities for {NS} values of N: the solution
+-- with the smallest largest term for every N that has a known one, and every
+-- solution with a named first discoverer (2, 3, 30, 33, 39, 42, 52, 74, 75,
+-- 84, 110, 165, 192, 579, 795, 906 and others). All the other known solutions,
+-- about 29,700, follow in the files of migrations-later/, a day apart.
+--
+-- N of the form 9m + 4 or 9m + 5 has no solution. No solution is known for
+-- 114, 390, 627, 633, 732, 921 and 975, nor for 16 values between 1000 and
+-- 2500 (1068, 1167, 1194, 1302, 1326, 1482, 1572, 1668, 1761, 1902, 2067, 2238,
+-- 2292, 2334, 2370, 2460).
+--
+-- Where the data comes from: an exhaustive search for this archive (every
+-- solution with all terms up to 5,000,000, cross-checked against Huisman's list
+-- for N < 1000) and the published lists of Bernstein, Elsenhans and Jahnel,
+-- Huisman, Booker and Sutherland, Mishima, and Seiji Tomita (whose page was
+-- found by searching for the terms of one solution, as the site owner suggested). Every row was passed through the
+-- site's own verifier (parseAndVerify) and is stored in the form it returns.
+--
+-- Credit. A solution found by a named person carries that name and year.
+-- Otherwise a solution for N < 1000 is credited to the earliest published
+-- search whose range covers it (Miller and Woollett 1955; Gardiner, Lazarus
+-- and Stein 1964; Koyama 1994 and 1995; Koyama, Tsuruoka and Sekigawa 1997;
+-- then the first list that contains it); the category page explains this rule
+-- once, and only rows with a story of their own carry a date note. Those
+-- ranges are taken from later surveys, not from the papers themselves. For
+-- N > 1000 a row is credited to the first list found that contains it:
+-- Mishima's table (dated 2008, its last revision), Tomita's page (2019) or
+-- Centrinia's gist (September 2019). A row in none of them comes from the
+-- exhaustive search run for this archive on 21 December 2026 and is entered
+-- under the site owner's name with the tool 'Brute force' (his choice). Web searches
+-- for the terms of five such rows found no other source. Representations with all terms at most 3 in absolute
+-- value, and a cube written as itself plus two zeros, follow the convention of
+-- the trivial rows (contributor Joris Perrenet, tool 'Trivial').
+--
+-- Inserts only, guarded by category and terms, with deterministic ids.
+-- max_term, identity_key, the category count and target_coverage are filled by
+-- the insert triggers.
+
+INSERT OR IGNORE INTO categories (id, exponent, left_count, right_count, format, notation)
+VALUES ('3-3-n', 3, 3, 1, 'target', '(3, 3; N)');

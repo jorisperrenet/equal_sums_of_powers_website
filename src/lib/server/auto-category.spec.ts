@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { matchCategories } from './auto-category';
+import type { CategoryShape } from './equations';
+
+const categories: CategoryShape[] = [
+	{ id: '5-1-4', exponent: 5, left_count: 1, right_count: 4, format: 'equality' },
+	{ id: '5-2-3', exponent: 5, left_count: 2, right_count: 3, format: 'equality' },
+	{
+		id: '5-5-n',
+		exponent: 5,
+		left_count: 5,
+		right_count: 1,
+		format: 'target',
+		notation: '(5, 5; N)'
+	},
+	{ id: '5-4-1-pm1', exponent: 5, left_count: 4, right_count: 1, format: 'near_miss' },
+	{ id: '6-3-3', exponent: 6, left_count: 3, right_count: 3, format: 'equality' },
+	{ id: '7-4-4', exponent: 7, left_count: 4, right_count: 4, format: 'equality' },
+	{
+		id: '7-7-n',
+		exponent: 7,
+		left_count: 7,
+		right_count: 1,
+		format: 'target',
+		notation: '(7, 7; N)'
+	}
+];
+const ids = (line: string) =>
+	matchCategories(line, categories)
+		.matches.map((match) => match.category.id)
+		.sort();
+
+describe('matchCategories', () => {
+	it('finds the category of an equal sum without exponents', () => {
+		expect(ids('3 + 19 + 22 = 10 + 15 + 23')).toEqual(['6-3-3']);
+	});
+
+	it('adds an equal sum of five fifth powers to the integer-target category as N = 0', () => {
+		const found = matchCategories('144^5 = 133^5 + 110^5 + 84^5 + 27^5', categories);
+		expect(found.matches.map((match) => match.category.id).sort()).toEqual(['5-1-4', '5-5-n']);
+		const target = found.matches.find((match) => match.category.id === '5-5-n')!;
+		expect(target.verified.equation).toBe('144 - 133 - 110 - 84 - 27 = 0');
+	});
+
+	it('goes from the N = 0 form back to the equal sum', () => {
+		expect(ids('14132 - 14068 - 6237 - 5027 + 220 = 0')).toEqual(['5-2-3', '5-5-n']);
+	});
+
+	it('adds a near miss to the integer-target category as N = 1', () => {
+		// 645^5 + 1523^5 + 1722^5 + 2506^5 = 2615^5 + 1
+		expect(ids('645 + 1523 + 1722 + 2506 = 2615 + 1')).toEqual(['5-4-1-pm1', '5-5-n']);
+	});
+
+	it('keeps an ordinary integer-target row in its own category', () => {
+		expect(ids('2^5 + 1^5 + 0 + 0 + 0 = 33')).toEqual(['5-5-n']);
+	});
+
+	it('explains an equation that is not equal', () => {
+		const found = matchCategories('3 + 19 + 22 = 10 + 15 + 24', categories);
+		expect(found.matches).toEqual([]);
+		expect(found.reason).toMatch(/differ/);
+	});
+
+	it('says when no category has the shape', () => {
+		const found = matchCategories('1 + 2 = 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10', categories);
+		expect(found.matches).toEqual([]);
+		expect(found.reason).toMatch(/No category/);
+	});
+});
