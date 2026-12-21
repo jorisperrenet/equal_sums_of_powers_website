@@ -20,6 +20,9 @@
 	// The recipient is the secret NOTIFY_TO and is not stored here.
 	"send_email": [{ "name": "NOTIFY_EMAIL" }],
 	"vars": { "NOTIFY_FROM": "notifications@jorisperrenet.com" },
+	// The site's address. It was set up in the dashboard; it is repeated here so
+	// that a deploy, which applies this file, keeps it.
+	"routes": [{ "pattern": "powersums.jorisperrenet.com", "custom_domain": true }],
 	"workers_dev": true,
 	"preview_urls": true,
 	"observability": {
