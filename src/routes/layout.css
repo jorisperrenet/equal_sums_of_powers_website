@@ -211,3 +211,17 @@ body {
 .site-button:hover {
 	background: #d8d8d2;
 }
+
+/* The identity column of a result table (see identityTerms in +page.svelte).
+   A long identity wraps between its terms, never inside one, and its further
+   lines are indented, so that the other columns stay in view. */
+.identity {
+	padding-left: calc(0.5rem + 1.5em);
+	text-indent: -1.5em;
+	line-height: 1.75;
+}
+.identity .term {
+	display: inline-block;
+	text-indent: 0;
+	white-space: nowrap;
+}

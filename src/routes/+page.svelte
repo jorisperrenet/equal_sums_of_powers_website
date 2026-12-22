@@ -570,6 +570,26 @@
 	{/if}
 {/snippet}
 
+<!-- An identity as a run of terms. Each term, with the sign or the equals sign
+     before it, stays in one piece, and the run may break between terms: a long
+     identity then takes several lines in its column instead of pushing the
+     other columns out of sight (see .identity in layout.css). -->
+{#snippet identityTerms(
+	identity: ReturnType<typeof normalizeIdentity>,
+	exponent: number,
+	format: 'equality' | 'near_miss' | 'target' | undefined
+)}
+	{#each identity.left as term, i (i)}<span class="term"
+			>{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
+				>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup>{exponent}</sup></span
+		><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
+			>{#if i}<span class="px-1">+</span>{:else}<span class="pr-2 pl-1 font-sans font-bold">=</span
+				>{/if}{term}{#if format !== 'target'}<sup>{exponent}</sup>{/if}</span
+		><wbr />{/each}{#if format === 'near_miss'}<span class="term"
+			><span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1</span
+		>{/if}
+{/snippet}
+
 <!-- The tools column of a result row: the first tool reference with its title,
      then the row's other tool references and its sources as numbered links
      (the title is the tooltip), so that a row stays as tall as before. -->
@@ -1024,28 +1044,10 @@
 										</a>
 									</td>
 									<td
-										class="border-r border-[#ddd] px-2 py-2 font-serif text-base whitespace-nowrap"
+										class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base"
 										title={plainIdentity(result.left_terms, result.right_terms, result)}
 									>
-										{#each identity.left as term, i (i)}
-											{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
-												>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup
-												>{result.exponent}</sup
-											>
-										{/each}
-										<span class="px-2 font-sans font-bold">=</span>
-										{#if result.format === 'near_miss'}
-											{#each identity.right as term, i (i)}
-												{#if i}<span class="px-1">+</span>{/if}{term}<sup>{result.exponent}</sup>
-											{/each}
-											<span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1
-										{:else}
-											{#each identity.right as term, i (i)}
-												{#if i}<span class="px-1">+</span
-													>{/if}{term}{#if result.format !== 'target'}<sup>{result.exponent}</sup
-													>{/if}
-											{/each}
-										{/if}
+										{@render identityTerms(identity, result.exponent, result.format)}
 										<span class="sr-only select-none"
 											>({searchableIdentity(result.left_terms, result.right_terms, result)})</span
 										>
@@ -1321,36 +1323,18 @@
 										class="scroll-mt-4 border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
 									>
 										<td
-											class="border-r border-[#ddd] px-2 py-2 font-serif text-base whitespace-nowrap"
+											class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base"
 											title={plainIdentity(
 												submission.left_terms,
 												submission.right_terms,
 												selectedCategory!
 											)}
 										>
-											{#each identity.left as term, i (i)}
-												{#if i}
-													<span class="px-1">{isNegative(term) ? '−' : '+'}</span>
-												{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup
-													>{selectedCategory?.exponent}</sup
-												>
-											{/each}
-											<span class="px-2 font-sans font-bold">=</span>
-											{#if selectedCategory?.format === 'near_miss'}
-												{#each identity.right as term, i (i)}
-													{#if i}<span class="px-1">+</span>{/if}{term}<sup
-														>{selectedCategory.exponent}</sup
-													>
-												{/each}
-												<span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1
-											{:else}
-												{#each identity.right as term, i (i)}
-													{#if i}<span class="px-1">+</span
-														>{/if}{term}{#if selectedCategory?.format !== 'target'}<sup
-															>{selectedCategory?.exponent}</sup
-														>{/if}
-												{/each}
-											{/if}
+											{@render identityTerms(
+												identity,
+												selectedCategory!.exponent,
+												selectedCategory!.format
+											)}
 											<span class="sr-only select-none"
 												>({searchableIdentity(
 													submission.left_terms,
