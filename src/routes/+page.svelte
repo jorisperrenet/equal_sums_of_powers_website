@@ -15,21 +15,12 @@
 	import { AUTO_CATEGORY } from '$lib/auto-category';
 	import { formatAlso, parseAlso, signedForm } from '$lib/multigrade';
 	import { parseStoredTerms } from '$lib/terms';
+	import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 
 	type ArchiveHref =
 		`/${string}/${string}/` | `/${string}/${string}/?${string}` | `/${string}/${string}/#${string}`;
 
 	let { data, form } = $props();
-
-	const examples = $derived(
-		Object.fromEntries(
-			data.categories.map((category) => [category.id, storedExample(category)])
-		) as Record<string, string>
-	);
-
-	function initialCategory() {
-		return (form && 'categoryId' in form && form.categoryId) || AUTO_CATEGORY;
-	}
 
 	function initialEquation() {
 		return (form && 'equationInput' in form && form.equationInput) || '';
@@ -45,13 +36,16 @@
 
 	// v2: the category now defaults to automatic detection.
 	const contributionDraftKey = 'equal-sums-contribution-draft-v2';
-	let selectedForForm = $state(initialCategory());
 	let equation = $state(initialEquation());
 	let username = $state(initialUsername());
 	let resultToolName = $state('');
 	let resultToolUrl = $state('');
 	let contributionStorageReady = $state(false);
 	let contributeOpen = $state(initiallyOpenContribution());
+	// The category under the pointer in the selector, described beside it.
+	let hoveredCategory = $state<(typeof data.categories)[number] | null>(null);
+	// KaTeX, loaded after the page is shown (see readoutTex).
+	let renderTex = $state<((tex: string) => string) | null>(null);
 	let selectedCategory = $derived(
 		data.categories.find((category) => category.id === data.selectedCategory)
 	);
@@ -61,28 +55,12 @@
 	let kFamilyCount = $derived(
 		data.families.filter((family) => family.k !== EQUAL_TERMS_FAMILY).length
 	);
-	let exponentGroups = $derived(
-		Array.from(new Set(data.categories.map((category) => category.exponent)))
-			.sort((left, right) => left - right)
-			.map((exponent) => {
-				const lines = categoryLines(
-					data.categories.filter((category) => category.exponent === exponent)
-				);
-				// The contribution forms list categories in the same order as the lines.
-				const categories = lines.flatMap((line) => line.categories);
-				// The tab opens the category with the most results, else the first listed.
-				const landing = categories.reduce((best, category) =>
-					Number(category.submission_count) > Number(best.submission_count) ? category : best
-				);
-				const total = categories.reduce(
-					(sum, category) => sum + Number(category.submission_count),
-					0
-				);
-				return { exponent, categories, landing, lines, total };
-			})
-	);
+	// The categories of the power being read (the server sends only those) and
+	// their selector.
 	let selectedExponentGroup = $derived(
-		exponentGroups.find((group) => group.exponent === selectedCategory?.exponent)
+		selectedCategory
+			? { categories: data.categories, matrix: categoryMatrix(data.categories) }
+			: undefined
 	);
 	let targetCoverage = $derived(
 		new Map(data.targetCoverage.map((entry) => [Number(entry.n), Number(entry.solution_count)]))
@@ -217,23 +195,18 @@
 	);
 
 	onMount(async () => {
+		import('katex').then(({ default: katex }) => {
+			renderTex = (tex) => katex.renderToString(tex, { throwOnError: false });
+		});
 		try {
 			const stored = localStorage.getItem(contributionDraftKey);
 			if (stored) {
 				const draft = JSON.parse(stored) as Partial<{
-					category: string;
 					username: string;
 					equation: string;
 					resultToolName: string;
 					resultToolUrl: string;
 				}>;
-				if (
-					draft.category &&
-					(draft.category === AUTO_CATEGORY ||
-						data.categories.some((category) => category.id === draft.category))
-				) {
-					selectedForForm = draft.category;
-				}
 				if (typeof draft.username === 'string') username = draft.username;
 				if (typeof draft.equation === 'string') equation = draft.equation;
 				if (typeof draft.resultToolName === 'string') resultToolName = draft.resultToolName;
@@ -261,7 +234,6 @@
 			localStorage.setItem(
 				contributionDraftKey,
 				JSON.stringify({
-					category: selectedForForm,
 					username,
 					equation,
 					resultToolName,
@@ -282,12 +254,7 @@
 		contributeOpen = true;
 		await tick();
 		history.pushState(null, '', '#contribute');
-		document.getElementById('contribute')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-	}
-
-	function chooseCategory(event: Event) {
-		selectedForForm = (event.currentTarget as HTMLSelectElement).value;
-		equation = '';
+		document.getElementById('contribute')?.scrollIntoView({ block: 'start' });
 	}
 
 	function notation(category: (typeof data.categories)[number]) {
@@ -298,44 +265,108 @@
 
 	type Category = (typeof data.categories)[number];
 
-	// One labelled line per kind of problem, so the chips can drop the exponent and
-	// read "3 vs 5". Equal sums get one line per total term count.
-	function categoryLines(categories: Category[]) {
-		const byBalance = (left: Category, right: Category) => right.left_count - left.left_count;
-		const targets = categories.filter((category) => category.format === 'target');
-		const nearMisses = categories.filter((category) => category.format === 'near_miss');
-		// A single power as a sum of n like powers gets its own line, fewest terms first.
-		const oneTerm = categories
-			.filter((category) => category.format === 'equality' && category.left_count === 1)
-			.sort((left, right) => left.right_count - right.right_count);
-		const equalities = categories.filter(
-			(category) => category.format === 'equality' && category.left_count !== 1
+	// The selector of a power: every equal-sum category (k, a, b) as a cell at row
+	// a, column b, and the rest (integer targets) as chips. A near-miss category
+	// is left out when its solutions are all equal sums of other categories (see
+	// coveredNearMiss), unless it is the page being read.
+	function categoryMatrix(categories: Category[]) {
+		const key = (category: Category) => `${category.left_count},${category.right_count}`;
+		// One equal-sum category per cell: the first listed, should two share a shape.
+		const placed = categories.filter(
+			(category, index) =>
+				category.format === 'equality' &&
+				categories.findIndex(
+					(other) => other.format === 'equality' && key(other) === key(category)
+				) === index
 		);
-		const totals = Array.from(
-			new Set(equalities.map((category) => category.left_count + category.right_count))
-		).sort((left, right) => left - right);
-		return [
-			{ label: 'Integer targets', categories: targets },
-			{ label: 'One power as a sum', categories: oneTerm },
-			...totals.map((total) => ({
-				label: `Equal sums, ${total} terms`,
-				categories: equalities
-					.filter((category) => category.left_count + category.right_count === total)
-					.sort(byBalance)
-			})),
-			{ label: 'Near misses, ±1', categories: nearMisses.sort(byBalance) }
-		].filter((line) => line.categories.length);
+		const chips = categories.filter(
+			(category) =>
+				!placed.includes(category) &&
+				(category.format !== 'near_miss' ||
+					category.id === data.selectedCategory ||
+					!coveredNearMiss(category, placed))
+		);
+		const cells = new Map(placed.map((category) => [key(category), category]));
+		const rows = Array.from(new Set(placed.map((category) => category.left_count))).sort(
+			(left, right) => left - right
+		);
+		const widths = placed.map((category) => category.right_count);
+		const from = Math.min(...widths);
+		const columns = placed.length
+			? Array.from({ length: Math.max(...widths) - from + 1 }, (_, index) => from + index)
+			: [];
+		return { cells, rows, columns, chips };
+	}
+
+	// A near miss (k, a, b; ±1) is an equal sum with a term 1 on one side or the
+	// other, so it needs no chip of its own once both of those categories exist.
+	function coveredNearMiss(category: Category, equalSums: Category[]) {
+		const has = (one: number, other: number) =>
+			equalSums.some(
+				(equal) =>
+					equal.left_count === Math.min(one, other) && equal.right_count === Math.max(one, other)
+			);
+		return (
+			has(category.left_count + 1, category.right_count) &&
+			has(category.left_count, category.right_count + 1)
+		);
+	}
+
+	// The typeset name and equation of the category in the readout. The server
+	// supplies them for the page being read; for a cell under the pointer KaTeX
+	// renders them here once it has loaded, and until then plain markup is shown.
+	function readoutTex(category: Category) {
+		if (category.id === data.selectedCategory && data.selectedTex) return data.selectedTex;
+		if (!renderTex) return null;
+		return {
+			label: renderTex(categoryLabelTex(category)),
+			equation: renderTex(categoryEquationTex(category))
+		};
+	}
+
+	// The width of the selector's row labels, in pixels (--matrix-side in
+	// layout.css), and the largest size of one of its cells.
+	const MATRIX_SIDE = 30;
+	// A grid of a few columns gets large cells, a wide one smaller ones.
+	const matrixCell = (columns: number) => Math.max(26, Math.min(36, 44 - 2 * columns));
+
+	// 1,234 as "1.2k", so that a count fits its cell.
+	function shortCount(count: number) {
+		return count < 1000
+			? String(count)
+			: `${(count / 1000).toFixed(count < 10000 ? 1 : 0).replace(/\.0$/, '')}k`;
+	}
+
+	// Darker with more solutions, in four steps.
+	function tint(count: number) {
+		return count < 10 ? 't1' : count < 100 ? 't2' : count < 1000 ? 't3' : 't4';
+	}
+
+	// The equation of a category with letters, as markup: a⁴ = b⁴ + c⁴ + d⁴, or
+	// with indices once a side has more than four terms.
+	function equationHtml(category: Category) {
+		const { exponent, left_count: left, right_count: right, format } = category;
+		const power = `<sup>${exponent}</sup>`;
+		const letters = (amount: number, from: number) =>
+			Array.from(
+				{ length: amount },
+				(_, index) => `<i>${String.fromCharCode(97 + from + index)}</i>${power}`
+			).join(' + ');
+		const indexed = (amount: number, letter: string) =>
+			`<i>${letter}</i><sub>1</sub>${power} + ⋯ + <i>${letter}</i><sub>${amount}</sub>${power}`;
+		if (format === 'target')
+			return `${left <= 4 ? letters(left, 0) : indexed(left, 'a')} = <i>N</i>`;
+		const one = left <= 4 ? letters(left, 0) : indexed(left, 'a');
+		const other =
+			left <= 4 && right <= 4 ? letters(right, left) : indexed(right, left <= 4 ? 'x' : 'b');
+		return `${one} = ${other}${format === 'near_miss' ? ' ± 1' : ''}`;
 	}
 
 	function shortNotation(category: Category) {
 		const condition = categoryCondition(category.id);
 		return category.format === 'target'
 			? `${category.left_count} terms = N`
-			: `${category.left_count} vs ${category.right_count}${condition ? `, ${condition.short}` : ''}`;
-	}
-
-	function categoryForId(id: string) {
-		return data.categories.find((category) => category.id === id);
+			: `${category.left_count} vs ${category.right_count}${condition ? `, ${condition.short}` : ''}${category.format === 'near_miss' ? ', ±1' : ''}`;
 	}
 
 	function isNegative(value: string | number) {
@@ -451,10 +482,6 @@
 		return result;
 	}
 
-	function formatRadius(value: string) {
-		return BigInt(value).toString();
-	}
-
 	function ordinal(value: number) {
 		const remainder = value % 100;
 		if (remainder >= 11 && remainder <= 13) return `${value}th`;
@@ -471,34 +498,77 @@
 	function referenceTitle(id: number) {
 		return referenceTitles.get(id) ?? 'Reference';
 	}
-
-	function structuralExample(category: (typeof data.categories)[number]) {
-		const left = Array.from({ length: category.left_count }, (_, index) => `a${index + 1}`).join(
-			'+'
-		);
-		if (category.format === 'target') return `N=${left}`;
-		const right = Array.from({ length: category.right_count }, (_, index) => `b${index + 1}`).join(
-			'+'
-		);
-		return category.format === 'near_miss' ? `${left}=${right}±1` : `${left}=${right}`;
-	}
-
-	function storedExample(category: (typeof data.categories)[number]) {
-		if (!category.example_left_terms || !category.example_right_terms) return '';
-		const identity = normalizeIdentity(
-			category.example_left_terms,
-			category.example_right_terms,
-			category
-		);
-		const compactSum = (values: string[]) =>
-			values.map((value, index) => `${index && !isNegative(value) ? '+' : ''}${value}`).join('');
-		if (category.format === 'target') return `${compactSum(identity.left)}=${identity.right[0]}`;
-		if (category.format === 'near_miss') {
-			return `${identity.left.join('+')}=${identity.right.join('+')}${Number(identity.residual) < 0 ? '-1' : '+1'}`;
-		}
-		return `${identity.left.join('+')}=${identity.right.join('+')}`;
-	}
 </script>
+
+<!-- What is known around the category being read: its search coverage, the
+     research notes and open problems tagged with it, and why it is restricted.
+     Shown beside the selector. -->
+{#snippet categoryInfo()}
+	{#if data.coverage}
+		{@const best = data.coverage.best}
+		<p class="text-sm leading-6 text-[#333]">
+			<span class="font-bold">Search coverage:</span>
+			{#if best}
+				searched exhaustively to {BigInt(best.upper).toLocaleString('en-US')} by {best.username}
+			{:else}
+				no exhaustive search from 0 reported
+			{/if}
+			·
+			<a
+				href={resolve(`/research/search-coverage/#category-${data.selectedCategory}`)}
+				class="text-[#0645ad] hover:underline"
+				>{data.coverage.count}
+				{data.coverage.count === 1 ? 'claim' : 'claims'}</a
+			>
+			·
+			<a
+				href={resolve(`/research/search-coverage/?category=${data.selectedCategory}#report`)}
+				class="text-[#0645ad] hover:underline">Report a search</a
+			>
+		</p>
+	{:else if !data.showRecent}
+		<p class="text-sm leading-6 text-[#333]">
+			<span class="font-bold">Search coverage:</span> none reported ·
+			<a
+				href={resolve(`/research/search-coverage/?category=${data.selectedCategory}#report`)}
+				class="text-[#0645ad] hover:underline">Report a search</a
+			>
+		</p>
+	{/if}
+	{#if data.researchPosts.length}
+		{@const notes = data.researchPosts.filter((post) => post.kind === 'note')}
+		{@const problems = data.researchPosts.filter((post) => post.kind === 'problem')}
+		<!-- Folded, since a category can have a dozen of each; one line when closed. -->
+		<div class="flex flex-wrap items-start gap-x-6 gap-y-1 text-sm leading-6 text-[#333]">
+			{#each [{ label: 'research note', posts: notes }, { label: 'open problem', posts: problems }] as group (group.label)}
+				{#if group.posts.length}
+					<details class="min-w-0">
+						<summary class="cursor-pointer font-bold text-[#0645ad] hover:underline">
+							{group.posts.length}
+							{group.label}{group.posts.length === 1 ? '' : 's'}
+						</summary>
+						<ul class="mt-1 mb-1 list-disc space-y-0.5 pl-5">
+							{#each group.posts as post (post.slug)}
+								<li>
+									<a
+										data-sveltekit-reload
+										href={resolve(`/research/${post.slug}/`)}
+										class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
+									>
+								</li>
+							{/each}
+						</ul>
+					</details>
+				{/if}
+			{/each}
+		</div>
+	{/if}
+	{#if categoryCondition(data.selectedCategory)?.about}
+		<p class="text-sm leading-6 text-[#333]">
+			{categoryCondition(data.selectedCategory)?.about}
+		</p>
+	{/if}
+{/snippet}
 
 <!-- The tools column of a result row: the first tool reference with its title,
      then the row's other tool references and its sources as numbered links
@@ -554,33 +624,35 @@
 
 <div class="min-h-screen bg-[#f5f5f2] text-[#202020]">
 	<SiteHeader active="archive">
-		{#snippet links()}
+		{#snippet contribute()}
 			<a
 				href={data.showRecent ? '#contribute' : resolve('/#contribute')}
 				onclick={openContributionForm}
-				class="text-[#0645ad] hover:underline">Contribute a result</a
+				class="site-button">Contribute</a
 			>
 		{/snippet}
 
 		<nav class="border-t border-[#ddd] bg-[#ecece8]" aria-label="Power groups">
 			<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
 				<span class="text-[13px] text-[#555]">Power</span>
-				<div class="flex border border-[#888] bg-white text-sm">
-					{#each exponentGroups as group (group.exponent)}
+				<!-- The tabs wrap onto a second row when the bar is too narrow for all of
+				     them; each carries its own border, overlapping its neighbours' by a pixel. -->
+				<div class="flex flex-wrap pt-px pl-px text-sm">
+					{#each data.powers as group (group.exponent)}
 						{@const current = !data.showRecent && group.exponent === selectedCategory?.exponent}
 						<a
-							href={data.categoryPaths[group.landing.id]}
+							href={group.path}
 							aria-current={current ? 'page' : undefined}
 							aria-label={`${ordinal(group.exponent)} powers`}
 							title={group.total
 								? `${ordinal(group.exponent)} powers: ${group.total.toLocaleString('en-US')} verified results`
 								: `${ordinal(group.exponent)} powers: no results yet. Find the first one.`}
 							class={[
-								'min-w-9 border-r border-[#ccc] px-2.5 py-1 text-center last:border-r-0',
+								'-mt-px -ml-px min-w-9 border border-[#999] px-2.5 py-1 text-center',
 								current
 									? 'bg-[#e5e5e0] font-bold text-[#202020]'
 									: group.total
-										? 'text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
+										? 'bg-white text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
 										: 'bg-[#fdf8ea] text-[#8a6508] hover:bg-[#f8efd3] hover:underline'
 							]}>{group.exponent}</a
 						>
@@ -598,24 +670,23 @@
 				</a>
 			</div>
 		</nav>
-		{#if !data.showRecent && selectedExponentGroup && selectedExponentGroup.categories.length > 1}
+		{#if !data.showRecent && selectedExponentGroup}
+			{@const matrix = selectedExponentGroup.matrix}
+			{@const shown = hoveredCategory ?? selectedCategory}
 			<nav class="border-t border-[#ddd] bg-white" aria-label="Subproblems">
-				<div class="mx-auto max-w-6xl space-y-1.5 px-4 py-2 text-sm sm:px-6">
-					{#each selectedExponentGroup.lines as line (line.label)}
-						<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
-							<span class="w-full text-[13px] text-[#555] sm:w-40 sm:shrink-0">{line.label}</span>
-							{#each line.categories as category (category.id)}
+				<div class="mx-auto max-w-6xl px-4 py-2 text-sm sm:px-6">
+					{#if matrix.chips.length}
+						<div class="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
+							{#each matrix.chips as category (category.id)}
 								{@const count = Number(category.submission_count)}
 								{@const current = category.id === data.selectedCategory}
 								<a
 									href={data.categoryPaths[category.id]}
 									aria-current={current ? 'page' : undefined}
-									title={count
-										? `${notation(category)}: ${count.toLocaleString('en-US')} verified ${count === 1 ? 'identity' : 'identities'}`
-										: `${notation(category)}: no identities yet. Find the first one.`}
+									onmouseenter={() => (hoveredCategory = category)}
+									onmouseleave={() => (hoveredCategory = null)}
 									class={[
 										'inline-flex items-baseline gap-1.5 border px-2 py-0.5',
-										count ? 'border-solid' : 'border-dashed',
 										current
 											? 'border-[#555] bg-[#e5e5e0] font-bold text-[#202020]'
 											: count
@@ -624,17 +695,103 @@
 									]}
 								>
 									{shortNotation(category)}
-									{#if count}
-										<span class="text-xs font-normal text-[#666]"
-											>{count.toLocaleString('en-US')}</span
-										>
-									{:else}
-										<span class="text-xs font-normal text-[#8a6508] italic">open</span>
-									{/if}
+									<span class="text-xs font-normal text-[#666]"
+										>{count.toLocaleString('en-US')}</span
+									>
 								</a>
 							{/each}
 						</div>
-					{/each}
+					{/if}
+					<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
+						{#if matrix.rows.length}
+							<!-- The grid takes the width it needs at full cell size, or all the
+							     room there is; the cells then size themselves (layout.css). -->
+							<div
+								class="max-w-full overflow-x-auto"
+								style={`width: min(100%, ${matrix.columns.length * matrixCell(matrix.columns.length) + MATRIX_SIDE}px)`}
+							>
+								<div
+									class="category-matrix-fit"
+									style={`--columns: ${matrix.columns.length}; --matrix-cell: ${matrixCell(matrix.columns.length)}px; min-width: ${matrix.columns.length * 11 + MATRIX_SIDE}px`}
+								>
+									<table class="category-matrix" onmouseleave={() => (hoveredCategory = null)}>
+										<thead>
+											<tr>
+												<th class="corner" title="a terms on one side, b terms on the other"
+													>a \ b</th
+												>
+												{#each matrix.columns as b (b)}<th class={b % 2 ? 'odd' : undefined}>{b}</th
+													>{/each}
+											</tr>
+										</thead>
+										<tbody>
+											{#each matrix.rows as a (a)}
+												<tr>
+													<th class="side">{a}</th>
+													{#each matrix.columns as b (b)}
+														{@const category = matrix.cells.get(`${a},${b}`)}
+														{#if category}
+															{@const count = Number(category.submission_count)}
+															{@const current = category.id === data.selectedCategory}
+															<td class="has">
+																<a
+																	href={data.categoryPaths[category.id]}
+																	aria-current={current ? 'page' : undefined}
+																	aria-label={`${notation(category)}: ${count ? `${count.toLocaleString('en-US')} verified` : 'no solution yet'}${category.note ? ', does not hold every known solution' : ''}`}
+																	class={[
+																		count ? tint(count) : 'open',
+																		current && 'current',
+																		category.note && 'starred'
+																	]}
+																	data-length={count ? shortCount(count).length : undefined}
+																	onmouseenter={() => (hoveredCategory = category)}
+																	onfocus={() => (hoveredCategory = category)}
+																	onblur={() => (hoveredCategory = null)}
+																	>{count ? shortCount(count) : ''}</a
+																>
+															</td>
+														{:else}
+															<td></td>
+														{/if}
+													{/each}
+												</tr>
+											{/each}
+										</tbody>
+									</table>
+								</div>
+							</div>
+						{/if}
+						<div class="min-w-0 flex-1 basis-64 space-y-1.5">
+							{#if shown}
+								{@const count = Number(shown.submission_count)}
+								{@const tex = readoutTex(shown)}
+								<p class="leading-7" aria-live="off">
+									{#if tex}
+										<span class="text-base">{@html tex.label}</span>
+									{:else}
+										<span class="font-serif text-base font-bold">{notation(shown)}</span>
+									{/if}
+									{#if shown.note}<span
+											class="text-[#8a6d1f]"
+											title="Does not hold every known solution">★</span
+										>{/if}
+									<span class="ml-2 text-base whitespace-nowrap">
+										{#if tex}{@html tex.equation}{:else}<span class="font-serif"
+												>{@html equationHtml(shown)}</span
+											>{/if}
+									</span>
+								</p>
+								<p class="text-[13px] text-[#555]">
+									{count
+										? `${count.toLocaleString('en-US')} verified ${count === 1 ? 'solution' : 'solutions'}`
+										: 'No solution yet'}{#if shown.note}. {shown.note}{/if}
+								</p>
+							{/if}
+							<div class="space-y-1 border-t border-[#e2e2dd] pt-1.5">
+								{@render categoryInfo()}
+							</div>
+						</div>
+					</div>
 				</div>
 			</nav>
 		{/if}
@@ -651,30 +808,31 @@
 				</h2>
 				<div class="mt-3 grid gap-x-8 gap-y-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 					<div class="min-w-0 space-y-3 text-sm leading-6 text-[#333]">
+						<p>This site collects known solutions of equal sums of like powers.</p>
+						<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+							<dt>{@html data.notationFormulas.equalLabel}</dt>
+							<dd>
+								<span class="block overflow-x-auto"
+									>{@html data.notationFormulas.equalEquation}</span
+								>
+								Equal sums of positive <i>k</i>-th powers, with
+								{@html data.notationFormulas.aLeB}.
+							</dd>
+							<dt>{@html data.notationFormulas.targetLabel}</dt>
+							<dd>
+								<span class="block overflow-x-auto"
+									>{@html data.notationFormulas.targetEquation}</span
+								>
+								Powers of positive or negative integers that add up to a target, for
+								{@html data.notationFormulas.targetRange}.
+							</dd>
+						</dl>
 						<p>
-							This site collects known solutions of equal sums of like powers,
-							<span class="whitespace-nowrap"
-								><i>a</i><sub>1</sub><sup><i>k</i></sup> + <i>a</i><sub>2</sub><sup><i>k</i></sup> +
-								… +
-								<i>a<sub>m</sub></i><sup><i>k</i></sup></span
-							>
-							=
-							<span class="whitespace-nowrap"
-								><i>b</i><sub>1</sub><sup><i>k</i></sup> + <i>b</i><sub>2</sub><sup><i>k</i></sup> +
-								… +
-								<i>b<sub>n</sub></i><sup><i>k</i></sup></span
-							>, together with near misses (±1) and sums hitting a fixed integer target. Every
-							identity is checked with exact integer arithmetic before it is stored, and each is
-							credited to its discoverer with the date and the method used.
-						</p>
-						<p>
-							Choose a power in the bar above to browse its categories; dashed chips marked
-							<i>open</i> have no known solution yet. Reported search ranges are listed under Search coverage;
-							they are the contributors' own statements and are not independently verified. New solutions
-							and completed searches can be added by anyone through the forms at the bottom of this page.
+							Choose a power in the bar above to browse its categories. New solutions can be added
+							by anyone with the form at the bottom of this page. The Research pages hold notes on
+							the known results, the methods behind them and the open problems.
 						</p>
 						<p class="flex flex-wrap gap-x-4 gap-y-1">
-							<a href="#notation-heading" class="text-[#0645ad] hover:underline">Notation</a>
 							<a href={resolve('/references/')} class="text-[#0645ad] hover:underline">References</a
 							>
 							<a
@@ -682,7 +840,7 @@
 								onclick={openContributionForm}
 								class="text-[#0645ad] hover:underline">Contribute a result</a
 							>
-							<a href="#search-coverage-heading" class="text-[#0645ad] hover:underline"
+							<a href={resolve('/research/search-coverage/')} class="text-[#0645ad] hover:underline"
 								>Search coverage</a
 							>
 						</p>
@@ -716,32 +874,6 @@
 								<a href={data.categoryPaths['5-2-4']} class="text-[#0645ad] hover:underline"
 									>(5, 2, 4)</a
 								>.
-							</li>
-							<li>
-								<span class="font-bold">Dec 2026.</span>
-								New categories
-								<a href={data.categoryPaths['5-1-4']} class="text-[#0645ad] hover:underline"
-									>(5, 1, 4)</a
-								>
-								and
-								<a href={data.categoryPaths['5-2-3']} class="text-[#0645ad] hover:underline"
-									>(5, 2, 3)</a
-								>, and a line per power for one power as a sum, up to the smallest solved case for
-								9th to 13th powers.
-							</li>
-							<li>
-								<span class="font-bold">Oct 2026.</span>
-								New category
-								<a
-									href={data.categoryPaths['6-1-7-coprime-7']}
-									class="text-[#0645ad] hover:underline">(6, 1, 7; 7 ∤ <i>a</i>)</a
-								>: sixth powers, one versus seven terms, with the lone term not divisible by 7.
-							</li>
-							<li>
-								<span class="font-bold">Oct 2026.</span>
-								New open categories (6,&nbsp;1,&nbsp;5), (6,&nbsp;2,&nbsp;5) and (6,&nbsp;3,&nbsp;4),
-								and for 11th powers with 13 terms, 12th powers with 14–16 terms and 13th powers with 16–18
-								terms.
 							</li>
 						</ul>
 					</div>
@@ -936,173 +1068,26 @@
 					</table>
 				</div>
 			</section>
-
-			<section class="mt-10 border border-[#aaa] bg-white p-5" aria-labelledby="notation-heading">
-				<h2 id="notation-heading" class="font-serif text-2xl font-bold">Notation</h2>
-				<p class="mt-3 text-sm leading-6 text-[#333]">
-					The archive uses compact labels for different equal-sum and near-miss problems. Every
-					published identity is checked with exact integer arithmetic. Identities must be primitive,
-					meaning their bases have no common factor greater than 1, except in the (<i>n</i>,
-					<i>k</i>; <i>N</i>) case when <i>N</i> is nonzero. When <i>N</i> = 0, the primitive condition
-					still applies.
-				</p>
-				<div class="mt-5 grid gap-5 md:grid-cols-3">
-					<div>
-						<h3 class="font-bold">Equal sums</h3>
-						<div class="mt-2 overflow-x-auto">{@html data.notationFormulas.equalLabel}</div>
-						<div class="mt-2 overflow-x-auto">{@html data.notationFormulas.equalEquation}</div>
-						<p class="mt-2 text-xs text-[#555]">Search bounds:</p>
-						<div class="overflow-x-auto">{@html data.notationFormulas.unsignedSearchBounds}</div>
-					</div>
-					<div>
-						<h3 class="font-bold">Near misses</h3>
-						<div class="mt-2 overflow-x-auto">{@html data.notationFormulas.nearMissLabel}</div>
-						<div class="mt-2 overflow-x-auto">{@html data.notationFormulas.nearMissEquation}</div>
-						<p class="mt-2 text-xs text-[#555]">Search bounds:</p>
-						<div class="overflow-x-auto">{@html data.notationFormulas.unsignedSearchBounds}</div>
-					</div>
-					<div>
-						<h3 class="font-bold">Integer targets</h3>
-						<div class="mt-2">{@html data.notationFormulas.targetLabel}</div>
-						<div class="mt-2">{@html data.notationFormulas.targetEquation}</div>
-						<div>{@html data.notationFormulas.targetRange}</div>
-						<p class="mt-2 text-xs text-[#555]">Search bounds:</p>
-						<div>{@html data.notationFormulas.signedSearchBounds}</div>
-					</div>
-				</div>
-				<p class="mt-4 text-sm text-[#555]">
-					Categories with smaller <i>a</i> + <i>b</i> are listed first because they are generally more
-					difficult.
-				</p>
-			</section>
 		{:else}
 			<section aria-labelledby="leaderboard-heading">
-				<div class="border-b-2 border-[#555] pb-3">
-					<div class="flex flex-wrap items-end justify-between gap-3">
-						<div>
-							<h1 id="leaderboard-heading" class="font-serif text-3xl font-bold">{data.heading}</h1>
-							<p class="mt-1 text-sm text-[#555]">
-								{data.selectedCount} machine-verified {selectedCategory?.format === 'target'
-									? 'solutions'
-									: 'identities'}{data.familyFilter
-									? ` with ${formatFamilies(data.familyFilter)}`
-									: ''}, ordered by {data.sort === 'n'
-									? 'integer target'
-									: data.sort === 'highest'
-										? 'highest term'
-										: 'discovery date'}.
+				<!-- The selector above names the category, so the heading is kept for
+				     search engines and screen readers only. -->
+				<h1 id="leaderboard-heading" class="sr-only">{data.heading}</h1>
+				{#if !selectedExponentGroup}
+					<div class="mb-3 space-y-1.5">
+						{@render categoryInfo()}
+						{#if selectedCategory?.note && !data.families.length}
+							<p
+								class="max-w-3xl border-l-[3px] border-[#8a6d1f] bg-[#fffaeb] px-3 py-1.5 text-sm leading-6 text-[#5c4710]"
+							>
+								<span class="font-bold">★ What this category accepts.</span>
+								{selectedCategory.note}
 							</p>
-							{#if data.researchPosts.length}
-								{@const notes = data.researchPosts.filter((post) => post.kind === 'note')}
-								{@const problems = data.researchPosts.filter((post) => post.kind === 'problem')}
-								<div class="mt-2 max-w-3xl space-y-1 text-sm leading-6 text-[#333]">
-									{#if notes.length}
-										<p>
-											<span class="font-bold">Research notes:</span>
-											{#each notes as post, index (post.slug)}{index ? ' · ' : ' '}<a
-													data-sveltekit-reload
-													href={resolve(`/research/${post.slug}/`)}
-													class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
-												>{/each}
-										</p>
-									{/if}
-									{#if problems.length}
-										<p>
-											<span class="font-bold">Open problems:</span>
-											{#each problems as post, index (post.slug)}{index ? ' · ' : ' '}<a
-													data-sveltekit-reload
-													href={resolve(`/research/${post.slug}/`)}
-													class="text-[#0645ad] hover:underline">{@html post.titleHtml}</a
-												>{/each}
-										</p>
-									{/if}
-								</div>
-							{/if}
-							{#if categoryCondition(data.selectedCategory)?.about}
-								<p class="mt-2 max-w-3xl text-sm leading-6 text-[#333]">
-									{categoryCondition(data.selectedCategory)?.about}
-								</p>
-							{/if}
-						</div>
-						<div class="flex items-center gap-3 text-sm">
-							<a
-								href={resolve(
-									`/export.csv?category=${data.selectedCategory}&sort=${data.sort}${data.familyFilter ? `&k=${encodeURIComponent(data.familyFilter)}` : ''}${data.alsoFilter.length ? `&also=${data.alsoFilter.join(',')}` : ''}`
-								)}
-								rel="nofollow"
-								download
-								data-sveltekit-reload
-								class="border border-[#888] bg-white px-2 py-1 text-[#0645ad] hover:bg-[#f0f0ec] hover:underline"
-								>Export CSV</a
-							>
-						</div>
-					</div>
-				</div>
-				<nav class="mt-3 text-sm" aria-label="Result sorting">
-					<span class="font-bold">Sort by:</span>
-					<a
-						href={resolve(categoryHref({ sort: null }) as ArchiveHref)}
-						class={data.sort !== 'date'
-							? 'ml-2 font-bold text-[#202020]'
-							: 'ml-2 text-[#0645ad] hover:underline'}
-						>{selectedCategory?.format === 'target' ? 'N' : 'Highest term'}</a
-					>
-					<span class="px-1 text-[#888]">|</span>
-					<a
-						href={resolve(categoryHref({ sort: 'date' }) as ArchiveHref)}
-						rel="nofollow"
-						class={data.sort === 'date'
-							? 'font-bold text-[#202020]'
-							: 'text-[#0645ad] hover:underline'}>Date</a
-					>
-				</nav>
-				{#if data.alsoOptions.length}
-					<nav
-						class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm"
-						aria-label="Lower exponents"
-					>
-						<span
-							class="hover-note font-bold"
-							role="button"
-							tabindex="0"
-							data-note="Multigrade identities: the same terms also give equal sums for a lower exponent k. (±) means only after changing the signs of some terms. Select one or more to list those identities."
-							>Also holds for:</span
-						>
-						{#each data.alsoOptions as option (option.token)}
-							{@const selected = data.alsoFilter.includes(option.token)}
-							<a
-								href={resolve(alsoToggleHref(option.token) as ArchiveHref)}
-								rel="nofollow"
-								aria-current={selected ? 'true' : undefined}
-								class={[
-									'inline-flex items-baseline gap-1.5 border px-2 py-0.5',
-									selected
-										? 'border-[#555] bg-[#e5e5e0] font-bold text-[#202020]'
-										: 'border-[#aaa] bg-white text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
-								]}
-								>{formatAlso(option)}
-								<span class="text-xs font-normal text-[#666]"
-									>{option.solution_count.toLocaleString('en-US')}</span
-								></a
-							>
-						{/each}
-						{#if data.alsoShown}
-							<a
-								href={resolve(categoryHref({ also: null }) as ArchiveHref)}
-								class="text-[#0645ad] hover:underline">Clear</a
-							>
-						{:else}
-							<a
-								href={resolve(categoryHref({ also: 'all' }) as ArchiveHref)}
-								rel="nofollow"
-								class="text-[#0645ad] hover:underline">Show as a column</a
-							>
 						{/if}
-					</nav>
+					</div>
 				{/if}
-
 				{#if selectedCategory?.format === 'target'}
-					<div class="mt-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
+					<div class="mb-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
 						<p class="text-xs font-bold tracking-wider text-[#7a5d12] uppercase">
 							What this category contains
 						</p>
@@ -1149,7 +1134,7 @@
 				{/if}
 
 				{#if data.families.length}
-					<div class="mt-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
+					<div class="mb-4 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:p-5">
 						<p class="text-xs font-bold tracking-wider text-[#7a5d12] uppercase">
 							What this category contains
 						</p>
@@ -1218,6 +1203,82 @@
 							</div>
 						</details>
 					</div>
+				{/if}
+
+				<nav
+					class="flex flex-wrap items-center gap-y-2 border-b-2 border-[#555] pb-3 text-sm"
+					aria-label="Result sorting"
+				>
+					<span class="font-bold">Sort by:</span>
+					<a
+						href={resolve(categoryHref({ sort: null }) as ArchiveHref)}
+						class={data.sort !== 'date'
+							? 'ml-2 font-bold text-[#202020]'
+							: 'ml-2 text-[#0645ad] hover:underline'}
+						>{selectedCategory?.format === 'target' ? 'N' : 'Highest term'}</a
+					>
+					<span class="px-1 text-[#888]">|</span>
+					<a
+						href={resolve(categoryHref({ sort: 'date' }) as ArchiveHref)}
+						rel="nofollow"
+						class={data.sort === 'date'
+							? 'font-bold text-[#202020]'
+							: 'text-[#0645ad] hover:underline'}>Date</a
+					>
+					<a
+						href={resolve(
+							`/export.csv?category=${data.selectedCategory}&sort=${data.sort}${data.familyFilter ? `&k=${encodeURIComponent(data.familyFilter)}` : ''}${data.alsoFilter.length ? `&also=${data.alsoFilter.join(',')}` : ''}`
+						)}
+						rel="nofollow"
+						download
+						data-sveltekit-reload
+						class="ml-auto border border-[#888] bg-white px-2 py-1 text-[#0645ad] hover:bg-[#f0f0ec] hover:underline"
+						>Export CSV</a
+					>
+				</nav>
+				{#if data.alsoOptions.length}
+					<nav
+						class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm"
+						aria-label="Lower exponents"
+					>
+						<span
+							class="hover-note font-bold"
+							role="button"
+							tabindex="0"
+							data-note="Multigrade identities: the same terms also give equal sums for a lower exponent k. (±) means only after changing the signs of some terms. Select one or more to list those identities."
+							>Also holds for:</span
+						>
+						{#each data.alsoOptions as option (option.token)}
+							{@const selected = data.alsoFilter.includes(option.token)}
+							<a
+								href={resolve(alsoToggleHref(option.token) as ArchiveHref)}
+								rel="nofollow"
+								aria-current={selected ? 'true' : undefined}
+								class={[
+									'inline-flex items-baseline gap-1.5 border px-2 py-0.5',
+									selected
+										? 'border-[#555] bg-[#e5e5e0] font-bold text-[#202020]'
+										: 'border-[#aaa] bg-white text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
+								]}
+								>{formatAlso(option)}
+								<span class="text-xs font-normal text-[#666]"
+									>{option.solution_count.toLocaleString('en-US')}</span
+								></a
+							>
+						{/each}
+						{#if data.alsoShown}
+							<a
+								href={resolve(categoryHref({ also: null }) as ArchiveHref)}
+								class="text-[#0645ad] hover:underline">Clear</a
+							>
+						{:else}
+							<a
+								href={resolve(categoryHref({ also: 'all' }) as ArchiveHref)}
+								rel="nofollow"
+								class="text-[#0645ad] hover:underline">Show as a column</a
+							>
+						{/if}
+					</nav>
 				{/if}
 
 				{#if data.submissions.length}
@@ -1395,241 +1456,10 @@
 		{/if}
 
 		{#if data.showRecent}
-			<section
-				class="mt-10 border-t-2 border-[#555] pt-6"
-				aria-labelledby="search-coverage-heading"
-			>
-				<div class="flex flex-wrap items-end justify-between gap-3">
-					<h2 id="search-coverage-heading" class="font-serif text-2xl font-bold">
-						Search coverage
-					</h2>
-					<p class="text-sm text-[#555]">{data.searchClaims.length} search claims</p>
-				</div>
-				<p class="mt-1 text-sm leading-6 text-[#444]">
-					Contributor-reported searches that found no additional identities up to the stated radius.
-					These claims are not independently verified.
-				</p>
-
-				{#if data.searchClaims.length}
-					<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
-						<table class="w-full min-w-[1480px] border-collapse text-sm" use:stickyHeader>
-							<thead>
-								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
-									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold">Category</th>
-									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold"
-										>Lower radius</th
-									>
-									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold"
-										>Upper radius</th
-									>
-									<th class="w-28 min-w-28 border-r border-[#bbb] px-3 py-2 font-bold">Type</th>
-									<th class="w-40 min-w-40 border-r border-[#bbb] px-3 py-2 font-bold"
-										>Researcher</th
-									>
-									<th class="w-64 min-w-64 border-r border-[#bbb] px-3 py-2 font-bold"
-										>Tools used</th
-									>
-									<th class="w-32 min-w-32 border-r border-[#bbb] px-3 py-2 font-bold">Date</th>
-									<th class="w-[28rem] min-w-[28rem] px-3 py-2 font-bold">Notes</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each data.searchClaims as claim (claim.id)}
-									{@const claimCategory = categoryForId(claim.category_id)}
-									<tr
-										class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
-									>
-										<td class="border-r border-[#ddd] px-3 py-3">
-											<a
-												href={data.categoryPaths[claim.category_id]}
-												class="text-[#0645ad] hover:underline"
-												>{claimCategory ? notation(claimCategory) : claim.category_id}</a
-											>
-										</td>
-										<td class="border-r border-[#ddd] px-3 py-3 font-serif text-base">
-											{formatRadius(claim.lower_radius)} ≤ {claimCategory?.format === 'target'
-												? '|xᵢ|'
-												: 'xᵢ'}
-										</td>
-										<td class="border-r border-[#ddd] px-3 py-3 font-serif text-base">
-											{claimCategory?.format === 'target' ? '|xᵢ|' : 'xᵢ'} &lt; {formatRadius(
-												claim.upper_radius
-											)}
-										</td>
-										<td class="border-r border-[#ddd] px-3 py-3 capitalize">{claim.search_type}</td>
-										<td class="border-r border-[#ddd] px-3 py-3">{claim.username}</td>
-										<td class="border-r border-[#ddd] px-3 py-3">
-											{#if claim.tool_reference_id}
-												<a
-													href={resolve(`/references/#reference-${claim.tool_reference_id}`)}
-													class="text-[#0645ad] hover:underline"
-													>[{referenceNumber(claim.tool_reference_id)}] {claim.tool_name}</a
-												>
-											{:else if claim.tool_url}
-												<a
-													href={claim.tool_url}
-													target="_blank"
-													rel="noreferrer"
-													class="text-[#0645ad] hover:underline">{claim.tool_name} ↗</a
-												>
-											{:else}
-												{claim.tool_name}
-											{/if}
-										</td>
-										<td class="border-r border-[#ddd] px-3 py-3 whitespace-nowrap"
-											>{formatDate(claim.created_at)}</td
-										>
-										<td class="px-3 py-3 leading-5">{claim.comment || '—'}</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
-				{:else}
-					<p class="mt-4 border border-[#aaa] bg-white px-4 py-6 text-center text-sm">
-						No search coverage has been reported yet.
-					</p>
-				{/if}
-
-				<details class="mt-4 border border-[#aaa] bg-white">
-					<summary class="cursor-pointer bg-[#e5e5e0] px-4 py-2.5 text-sm font-bold"
-						>Report a completed search</summary
-					>
-					<form method="POST" action="?/claimSearch" class="border-t border-[#aaa] p-4 sm:p-5">
-						<p class="mb-4 text-sm leading-6 text-[#444]">
-							Use this to record the range a finished search covered, whether or not it found
-							anything. Submit any new solutions with the form below first; this report states that
-							the search found no others in the stated range. Please link to source code or a public
-							tool where possible. Open methods make coverage claims easier to reproduce and extend.
-						</p>
-						<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-							<label class="block text-sm font-bold"
-								>Category
-								<select
-									name="category"
-									class="mt-1 block w-full border border-[#888] bg-white px-2 py-2 font-normal"
-								>
-									{#each exponentGroups as group (group.exponent)}
-										<optgroup label={`${ordinal(group.exponent)} powers`}>
-											{#each group.categories as category (category.id)}
-												<option
-													value={category.id}
-													selected={category.id ===
-														((form?.kind === 'claim' && 'categoryId' in form && form.categoryId) ||
-															data.selectedCategory)}>{notation(category)}</option
-												>
-											{/each}
-										</optgroup>
-									{/each}
-								</select>
-							</label>
-							<label class="block text-sm font-bold"
-								>Username
-								<input
-									name="username"
-									value={form?.kind === 'claim' && 'username' in form ? form.username : ''}
-									maxlength="32"
-									required
-									class="mt-1 block w-full border border-[#888] px-2 py-2 font-normal"
-								/>
-							</label>
-							<label class="block text-sm font-bold"
-								>Lower radius
-								<input
-									name="lowerRadius"
-									value={form?.kind === 'claim' && 'lowerRadius' in form ? form.lowerRadius : '0'}
-									inputmode="numeric"
-									placeholder="e.g. 0"
-									maxlength="50"
-									required
-									class="mt-1 block w-full border border-[#888] px-2 py-2 font-mono font-normal"
-								/>
-							</label>
-							<label class="block text-sm font-bold"
-								>Upper radius
-								<input
-									name="upperRadius"
-									value={form?.kind === 'claim' && 'upperRadius' in form ? form.upperRadius : ''}
-									inputmode="numeric"
-									placeholder="e.g. 30000"
-									maxlength="50"
-									required
-									class="mt-1 block w-full border border-[#888] px-2 py-2 font-mono font-normal"
-								/>
-							</label>
-							<label class="block text-sm font-bold"
-								>Search type
-								<select
-									name="searchType"
-									class="mt-1 block w-full border border-[#888] bg-white px-2 py-2 font-normal"
-								>
-									<option value="exhaustive">Exhaustive</option>
-									<option value="partial">Targeted / partial</option>
-								</select>
-							</label>
-						</div>
-						<div class="mt-4 grid gap-4 sm:grid-cols-2">
-							<label class="block text-sm font-bold"
-								>Tool or program name
-								<input
-									name="toolName"
-									value={form?.kind === 'claim' && 'toolName' in form ? form.toolName : ''}
-									maxlength="80"
-									required
-									class="mt-1 block w-full border border-[#888] px-2 py-2 font-normal"
-								/>
-							</label>
-							<label class="block text-sm font-bold"
-								>Tool or source-code link <span class="font-normal text-[#666]">(recommended)</span>
-								<input
-									name="toolUrl"
-									list="known-references"
-									value={form?.kind === 'claim' && 'toolUrl' in form ? form.toolUrl : ''}
-									type="url"
-									maxlength="300"
-									placeholder="https://github.com/…"
-									class="mt-1 block w-full border border-[#888] px-2 py-2 font-normal"
-								/>
-							</label>
-						</div>
-						<label class="mt-4 block text-sm font-bold"
-							>Method and notes <span class="font-normal text-[#666]"
-								>(optional, 500 characters)</span
-							>
-							<textarea
-								name="comment"
-								maxlength="500"
-								rows="3"
-								class="mt-1 block w-full border border-[#888] px-2 py-2 font-normal"
-								>{form?.kind === 'claim' && 'comment' in form ? form.comment : ''}</textarea
-							>
-						</label>
-						<label class="absolute -left-[9999px]" aria-hidden="true"
-							>Website<input name="claimWebsite" tabindex="-1" autocomplete="off" /></label
-						>
-						{#if form?.kind === 'claim' && form.message}
-							<p
-								class={form.success
-									? 'mt-4 border border-[#7ba17b] bg-[#eef8ee] px-3 py-2 text-sm text-[#235a23]'
-									: 'mt-4 border border-[#c78f8f] bg-[#fff0f0] px-3 py-2 text-sm text-[#8a2020]'}
-								role="status"
-							>
-								{form.message}
-							</p>
-						{/if}
-						<button
-							type="submit"
-							class="mt-4 border border-[#333] bg-[#e7e7e2] px-4 py-2 text-sm font-bold shadow-[inset_0_1px_white] hover:bg-[#d8d8d2]"
-							>Publish search claim</button
-						>
-					</form>
-				</details>
-			</section>
-
 			<details
 				id="contribute"
 				bind:open={contributeOpen}
-				class="mt-6 scroll-mt-4 border border-[#aaa] bg-white"
+				class="mt-10 scroll-mt-4 border border-[#aaa] bg-white"
 			>
 				<summary class="cursor-pointer bg-[#e5e5e0] px-4 py-2.5 text-sm font-bold">
 					Contribute a result
@@ -1639,34 +1469,49 @@
 					action="?/submitIdentity#contribute"
 					class="border-t border-[#aaa] p-4 sm:p-5"
 				>
-					<p class="mb-4 text-sm leading-6 text-[#444]">
-						Enter one equation per line, up to 100 at a time. Powers may be omitted. The category is
-						detected from the equation, and an identity that belongs to several categories is added
-						to each of them; you can also choose one category. Invalid, disallowed non-primitive,
-						and duplicate identities are skipped; every exact new identity is published.
-						Non-primitive identities are allowed only for (<i>n</i>, <i>k</i>; <i>N</i>) with
-						<i>N</i> ≠ 0.
-					</p>
-					<div class="grid gap-4 md:grid-cols-[220px_180px_1fr]">
-						<label class="block text-sm font-bold">
-							Category
-							<select
-								name="category"
-								value={selectedForForm}
-								onchange={chooseCategory}
-								class="mt-1 block w-full border border-[#888] bg-white px-2 py-2 font-normal"
-							>
-								<option value={AUTO_CATEGORY}>Detect automatically</option>
-								{#each exponentGroups as group (group.exponent)}
-									<optgroup label={`${ordinal(group.exponent)} powers`}>
-										{#each group.categories as category (category.id)}
-											<option value={category.id}>{notation(category)}</option>
-										{/each}
-									</optgroup>
-								{/each}
-							</select>
-						</label>
+					<div class="mb-4 max-w-3xl text-sm leading-6 text-[#444]">
+						<p>
+							Enter one equation per line, up to 100 at a time; powers may be omitted. Each line is
+							checked with exact integer arithmetic and is added when all of this holds:
+						</p>
+						<ul class="mt-1 list-disc space-y-0.5 pl-5">
+							<li>
+								The two sides are equal, and the equation has the shape of a category on the site.
+							</li>
+							<li>
+								For an equal sum (<i>k</i>, <i>a</i>, <i>b</i>): every term is a positive integer,
+								so no zero and no negative term; no term occurs on both sides; and the terms have no
+								common factor.
+							</li>
+							<li>
+								For a target (<i>k</i>, <i>m</i>; <i>N</i>): terms may be negative or zero, but
+								<i>x</i> and −<i>x</i> may not both occur; <i>N</i> lies between {TARGET_MIN} and
+								{TARGET_MAX.toLocaleString('en-US')}; a common factor is allowed unless <i>N</i> = 0.
+							</li>
+							<li>
+								No term has more than 100 digits, and the identity is not on the site already.
+							</li>
+						</ul>
+					</div>
+					<input type="hidden" name="category" value={AUTO_CATEGORY} />
+					<label class="block text-sm font-bold">
+						Equations <span class="font-normal text-[#666]">(one per line)</span>
+						<textarea
+							name="equation"
+							bind:value={equation}
+							required
+							maxlength="50099"
+							rows="6"
+							spellcheck="false"
+							class="mt-1 block w-full border border-[#888] px-2 py-2 font-mono font-normal"
+						></textarea>
+						<span class="mt-1 block text-xs font-normal text-[#666]">
+							With powers, <code>144^5 = 133^5 + 110^5 + 84^5 + 27^5</code>, or without,
+							<code>3 + 19 + 22 = 10 + 15 + 23</code>.
+						</span>
+					</label>
 
+					<div class="mt-4 grid gap-4 sm:grid-cols-3">
 						<label class="block text-sm font-bold">
 							Username
 							<input
@@ -1677,36 +1522,6 @@
 								class="mt-1 block w-full border border-[#888] px-2 py-2 font-normal"
 							/>
 						</label>
-
-						<label class="block text-sm font-bold">
-							Equations <span class="font-normal text-[#666]">(one per line)</span>
-							<textarea
-								name="equation"
-								bind:value={equation}
-								required
-								maxlength="50099"
-								rows="5"
-								spellcheck="false"
-								class="mt-1 block w-full border border-[#888] px-2 py-2 font-mono font-normal"
-							></textarea>
-							<span class="mt-1 block font-normal text-[#666]">
-								{#if selectedForForm === AUTO_CATEGORY}
-									Examples: <code>144^5 = 133^5 + 110^5 + 84^5 + 27^5</code>, or without powers
-									<code>3 + 19 + 22 = 10 + 15 + 23</code>
-								{:else if examples[selectedForForm]}
-									Example: <code>{examples[selectedForForm]}</code>
-								{:else}
-									Format: <code
-										>{structuralExample(
-											data.categories.find((category) => category.id === selectedForForm)!
-										)}</code
-									>
-								{/if}
-							</span>
-						</label>
-					</div>
-
-					<div class="mt-4 grid gap-4 sm:grid-cols-2">
 						<label class="block text-sm font-bold"
 							>Tool or program name
 							<input
@@ -1719,7 +1534,7 @@
 							/>
 						</label>
 						<label class="block text-sm font-bold"
-							>Tool or source-code link <span class="font-normal text-[#666]">(recommended)</span>
+							>Tool link <span class="font-normal text-[#666]">(recommended)</span>
 							<input
 								name="resultToolUrl"
 								bind:value={resultToolUrl}
@@ -1736,6 +1551,14 @@
 						>Website<input name="website" tabindex="-1" autocomplete="off" /></label
 					>
 
+					<div class="mt-4 flex flex-wrap items-center gap-4">
+						<button
+							type="submit"
+							class="border border-[#333] bg-[#e7e7e2] px-4 py-2 text-sm font-bold shadow-[inset_0_1px_white] hover:bg-[#d8d8d2]"
+							>Verify and publish</button
+						>
+					</div>
+
 					{#if form?.kind === 'identity' && form.message}
 						<p
 							id="contribution-status"
@@ -1747,17 +1570,47 @@
 							{form.message}
 						</p>
 					{/if}
-
-					<div class="mt-4 flex flex-wrap items-center gap-4">
-						<button
-							type="submit"
-							class="border border-[#333] bg-[#e7e7e2] px-4 py-2 text-sm font-bold shadow-[inset_0_1px_white] hover:bg-[#d8d8d2]"
-							>Verify and publish</button
-						>
-						<span class="text-xs text-[#666]"
-							>Exact integer check · duplicate detection · public record</span
-						>
-					</div>
+					{#if form?.kind === 'identity' && 'lines' in form && form.lines?.length}
+						<div class="mt-3 max-h-[28rem] overflow-auto border border-[#aaa]">
+							<table class="w-full border-collapse text-sm">
+								<thead>
+									<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
+										<th class="w-10 border-r border-[#bbb] px-2 py-1.5 font-bold">#</th>
+										<th class="border-r border-[#bbb] px-3 py-1.5 font-bold">Identity</th>
+										<th class="w-[22rem] px-3 py-1.5 font-bold">Result</th>
+									</tr>
+								</thead>
+								<tbody>
+									{#each form.lines as line, index (index)}
+										<tr class="border-b border-[#ddd] align-top last:border-b-0">
+											<td class="border-r border-[#ddd] px-2 py-1.5 text-[#666]">{index + 1}</td>
+											<td
+												class="border-r border-[#ddd] px-3 py-1.5 font-mono text-xs leading-5 break-words"
+												>{line.text}</td
+											>
+											<td class="px-3 py-1.5 leading-5">
+												{#if line.added.length}
+													<span class="font-bold text-[#235a23]">Added</span> to
+													{#each line.added as category, position (category.path)}{position
+															? ', '
+															: ''}<a href={category.path} class="text-[#0645ad] hover:underline"
+															>{category.name}</a
+														>{/each}
+												{:else}
+													<span class="font-bold text-[#8a2020]">Not added</span>
+												{/if}
+												{#each line.notes as text (text)}
+													<span class="block text-xs text-[#555]"
+														>{text[0].toUpperCase()}{text.slice(1)}</span
+													>
+												{/each}
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					{/if}
 				</form>
 			</details>
 		{/if}

@@ -21,11 +21,15 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 		: { results: [] };
 	const urls = [
 		'https://powersums.jorisperrenet.com/',
-		'https://powersums.jorisperrenet.com/references/'
+		'https://powersums.jorisperrenet.com/references/',
+		'https://powersums.jorisperrenet.com/research/search-coverage/'
 	];
 	// Last-modified dates are known for research pages only (their latest revision).
 	const modified = new Map<string, string>();
-	for (const { id, exponent } of rows.results) {
+	for (const { id, exponent, submission_count } of rows.results) {
+		// A category without a solution has nothing for a search engine to show, and
+		// there are well over a thousand of them. It is listed once it has one.
+		if (!Number(submission_count)) continue;
 		const path = `https://powersums.jorisperrenet.com/${exponent}${exponent === 1 ? 'st' : exponent === 2 ? 'nd' : exponent === 3 ? 'rd' : 'th'}-powers/${id}/`;
 		// Only the first page of a category is listed. Its later pages (?page=N) are
 		// reached through the paging links; listing hundreds of them here made search

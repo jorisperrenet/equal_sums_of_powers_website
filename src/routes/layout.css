@@ -35,11 +35,12 @@ body {
 }
 
 /* The height of the bar at the top of the page (SiteHeader.svelte) where it
-   sticks, which is from tablet width up; nothing sticks above the page below that. */
+   sticks, which is from desktop width up, where it is one line; nothing sticks
+   above the page below that. */
 :root {
 	--site-bar: 0px;
 }
-@media (min-width: 640px) {
+@media (min-width: 1024px) {
 	:root {
 		--site-bar: 3.3125rem;
 	}
@@ -60,4 +61,153 @@ body {
 	z-index: 1;
 	background: #e5e5e0;
 	box-shadow: 0 1px 0 #888;
+}
+
+/* The category selector of a power: a cell per (a, b), tinted by how many
+   solutions the site holds (see categoryMatrix in src/routes/+page.svelte).
+
+   The grid always fits its box. The box is as wide as the grid at full cell size
+   or as wide as the page, whichever is less, and the cell size follows from it:
+   the room divided by the number of columns. Nothing is scaled afterwards, so
+   numbers keep their size while the cells shrink. Cells are square. */
+.category-matrix-fit {
+	container-type: inline-size;
+	/* The largest cell; the page sets it per grid, smaller for wide grids. */
+	--matrix-cell: 30px;
+	--matrix-side: 30px;
+}
+.category-matrix {
+	/* One cell, between 11px (the least a number needs; below that the box
+	   scrolls) and the full size. */
+	--cell: clamp(11px, calc((100cqw - var(--matrix-side)) / var(--columns)), var(--matrix-cell));
+	/* The type size: 13px in full-size cells, 10px in narrow ones. */
+	--type: clamp(10px, calc(var(--cell) * 0.36), 13px);
+	width: 100%;
+	table-layout: fixed;
+	border-collapse: collapse;
+	font-size: var(--type);
+	font-variant-numeric: tabular-nums;
+}
+.category-matrix th {
+	box-sizing: border-box;
+	padding: 1px 0;
+	font-weight: 400;
+	line-height: 1;
+	color: #666;
+	text-align: center;
+	white-space: nowrap;
+}
+.category-matrix th.side,
+.category-matrix th.corner {
+	width: var(--matrix-side);
+	padding-right: 6px;
+	text-align: right;
+}
+.category-matrix thead th {
+	padding-bottom: 3px;
+}
+.category-matrix th.side {
+	height: var(--cell);
+	padding-top: 0;
+	padding-bottom: 0;
+}
+/* Below 17px two-digit column labels would touch, so every second one goes. */
+.category-matrix thead th.odd {
+	font-size: clamp(0px, calc((var(--cell) - 16.99px) * 9999), var(--type));
+}
+.category-matrix td {
+	box-sizing: border-box;
+	padding: 0;
+}
+.category-matrix td.has {
+	border: 1px solid #aaa;
+}
+.category-matrix a {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: calc(var(--cell) - 1px);
+	background: #fff;
+	color: #0645ad;
+	line-height: 1;
+	letter-spacing: -0.02em;
+	/* A count is printed at the largest size at which it fits its cell, down to
+	   8px; one that fits at none is left to the tint (the readout beside the
+	   grid still gives the number). --fit is the size at which it just fits. */
+	--fit: var(--type);
+	font-size: clamp(0px, calc((var(--fit) - 7.99px) * 9999), min(var(--type), var(--fit)));
+}
+/* A character takes about 0.62 of the type size. */
+.category-matrix a[data-length='2'] {
+	--fit: calc((var(--cell) - 3px) / 1.24);
+}
+.category-matrix a[data-length='3'] {
+	--fit: calc((var(--cell) - 3px) / 1.86);
+}
+.category-matrix a[data-length='4'] {
+	--fit: calc((var(--cell) - 3px) / 2.48);
+}
+.category-matrix a[data-length='5'] {
+	--fit: calc((var(--cell) - 3px) / 3.1);
+}
+.category-matrix a[data-length='6'] {
+	--fit: calc((var(--cell) - 3px) / 3.72);
+}
+.category-matrix a:hover {
+	text-decoration: underline;
+	box-shadow: inset 0 0 0 1px #555;
+}
+.category-matrix a.open {
+	background: #fdf8ea;
+}
+.category-matrix a.t1 {
+	background: #e8eff8;
+}
+.category-matrix a.t2 {
+	background: #c9dbf1;
+}
+.category-matrix a.t3 {
+	background: #94b8e3;
+	color: #202020;
+}
+.category-matrix a.t4 {
+	background: #4f86c9;
+	color: #fff;
+}
+/* The selected cell keeps its tint; a frame and bold type mark it. */
+.category-matrix a.current {
+	font-weight: 700;
+	box-shadow: inset 0 0 0 2px #202020;
+}
+/* A category that does not hold every known solution has a gold corner, which
+   takes no room from the count. The readout beside the grid shows the star and
+   the note. */
+.category-matrix a.starred {
+	position: relative;
+}
+.category-matrix a.starred::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: 0;
+	border-style: solid;
+	border-width: 0 calc(var(--cell) * 0.26) calc(var(--cell) * 0.26) 0;
+	border-color: transparent #b8860b transparent transparent;
+}
+
+/* The one button of the top bar (see src/lib/components/SiteHeader.svelte). Its
+   height stays within the title's line, so the bar keeps the height --site-bar. */
+.site-button {
+	display: inline-block;
+	border: 1px solid #333;
+	background: #e7e7e2;
+	padding: 0.125rem 0.75rem;
+	font-size: 13px;
+	font-weight: 700;
+	color: #202020;
+	white-space: nowrap;
+	box-shadow: inset 0 1px #fff;
+}
+.site-button:hover {
+	background: #d8d8d2;
 }

@@ -12,6 +12,8 @@ import { categoryCondition } from '$lib/category-conditions';
 import { categorySearchDescription, categorySearchTitle } from '$lib/category-seo';
 import { identityKey } from '$lib/identity';
 import { createQueryCache } from '$lib/server/cache';
+import { validateHttpUrl, validateUsername } from '$lib/server/validation';
+import { loadSearchClaims } from '$lib/server/search-claims';
 import {
 	REFERENCE_LINK_ORDER,
 	foldReferences,
@@ -20,6 +22,7 @@ import {
 } from '$lib/row-references';
 import { loadPostsForCategory } from '$lib/server/research';
 import { AUTO_CATEGORY } from '$lib/auto-category';
+import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 import { matchCategories, type CategoryMatch } from '$lib/server/auto-category';
 import { parseAndVerify, type CategoryShape } from '$lib/server/equations';
 import { alsoExponents, isAlsoToken, serializeAlso } from '$lib/multigrade';
@@ -28,30 +31,33 @@ import { serializeTerms } from '$lib/terms';
 import type { D1Database } from '@cloudflare/workers-types';
 import katex from 'katex';
 
+// The formulas of the welcome panel, which explains the notation.
+const inline = (tex: string) => katex.renderToString(tex);
 const notationFormulas = {
-	equalLabel: katex.renderToString('(n,a,b)', { displayMode: true }),
-	equalEquation: katex.renderToString('x_1^n+\\cdots+x_a^n=y_1^n+\\cdots+y_b^n', {
-		displayMode: true
-	}),
-	nearMissLabel: katex.renderToString('(n,a,b;\\,\\pm1)', { displayMode: true }),
-	nearMissEquation: katex.renderToString('x_1^n+\\cdots+x_a^n=y_1^n+\\cdots+y_b^n\\pm1', {
-		displayMode: true
-	}),
-	targetLabel: katex.renderToString('(n,k;\\,N)', { displayMode: true }),
-	targetEquation: katex.renderToString('x_1^n+\\cdots+x_k^n=N', {
-		displayMode: true
-	}),
-	targetRange: katex.renderToString(`${TARGET_MIN}\\le N\\le${TARGET_MAX}`, {
-		displayMode: true
-	}),
-	unsignedSearchBounds: katex.renderToString('0\\le x_i<B', { displayMode: true }),
-	signedSearchBounds: katex.renderToString('0\\le |x_i|<B', { displayMode: true })
+	equalLabel: inline('(k,a,b)'),
+	equalEquation: inline('x_1^k+\\cdots+x_a^k=y_1^k+\\cdots+y_b^k'),
+	targetLabel: inline('(k,m;\\,N)'),
+	targetEquation: inline('x_1^k+\\cdots+x_m^k=N'),
+	targetRange: inline(`${TARGET_MIN}\\le N\\le${TARGET_MAX}`),
+	aLeB: inline('a\\le b')
 };
+
+// Categories the home page links to by name (What's new and the news table).
+const HOME_PAGE_CATEGORIES = new Set([
+	'3-3-n',
+	'4-1-4',
+	'5-1-5',
+	'5-2-4',
+	'6-1-6',
+	'7-1-7',
+	'8-1-8',
+	'9-1-9'
+]);
 
 type CategoryRow = CategoryShape & {
 	notation: string | null;
-	example_left_terms: string | null;
-	example_right_terms: string | null;
+	/** What the category accepts, when it does not take every known solution. */
+	note: string | null;
 	submission_count: number;
 };
 
@@ -77,29 +83,12 @@ type SubmissionRow = {
 // A row as the queries return it: once per reference link, before folding.
 type JoinedRow<T> = Omit<T, keyof RowReferences> & ReferenceLink;
 
-// The same number as in the trigger search_claims_maximum_rows (migration 0049).
-const SEARCH_CLAIM_LIMIT = 500;
-
 type RecentSubmissionRow = SubmissionRow & {
 	exponent: number;
 	left_count: number;
 	right_count: number;
 	format: 'equality' | 'near_miss' | 'target';
 	notation: string | null;
-};
-
-type SearchClaimRow = {
-	id: string;
-	category_id: string;
-	username: string;
-	lower_radius: string;
-	upper_radius: string;
-	search_type: 'exhaustive' | 'partial';
-	tool_name: string;
-	tool_url: string | null;
-	tool_reference_id: number | null;
-	comment: string | null;
-	created_at: string;
 };
 
 type PageStart = {
@@ -182,43 +171,13 @@ function categoryHeading(category: CategoryRow) {
 	return `Equal Sums of ${power} Powers (${category.left_count} vs ${category.right_count})`;
 }
 
-function validateUsername(username: string) {
-	if (username.length < 2 || username.length > 32) {
-		return 'Use a username between 2 and 32 characters.';
-	}
-	if (!/^[\p{L}\p{N}_. -]+$/u.test(username)) {
-		return 'The username contains unsupported characters.';
-	}
-	return null;
-}
-
-function validateHttpUrl(value: string) {
-	if (!value) return null;
-	try {
-		const parsedUrl = new URL(value);
-		if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-			return 'Use a valid http or https link.';
-		}
-	} catch {
-		return 'Use a valid http or https link.';
-	}
-	return null;
-}
-
 // `submission_count` is maintained by triggers (migration 0023), so this reads
-// one row per category plus one indexed row for each example instead of
-// touching every submission on every request.
+// one row per category instead of touching every submission on every request.
 async function getCategories(db: D1Database) {
 	const result = await db
 		.prepare(
 			`SELECT c.id, c.exponent, c.left_count, c.right_count,
-			 c.format, c.notation, c.submission_count,
-			 (SELECT example.left_terms FROM submissions example
-			  WHERE example.category_id = c.id
-			  ORDER BY example.discovered_at ASC LIMIT 1) AS example_left_terms,
-			 (SELECT example.right_terms FROM submissions example
-			  WHERE example.category_id = c.id
-			  ORDER BY example.discovered_at ASC LIMIT 1) AS example_right_terms
+			 c.format, c.notation, c.note, c.submission_count
 			 FROM categories c
 			 ORDER BY (c.left_count + c.right_count) ASC, c.exponent DESC, c.left_count DESC`
 		)
@@ -239,7 +198,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		return {
 			categories: [],
 			submissions: [],
-			searchClaims: [],
+			coverage: null,
 			researchPosts: [],
 			recentResults: [],
 			references: [],
@@ -264,6 +223,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			canonicalPath: '/',
 			canonicalUrl: 'https://powersums.jorisperrenet.com/',
 			categoryPaths: {} as Record<string, string>,
+			powers: [] as { exponent: number; path: string; total: number }[],
 			noindex: false
 		};
 	}
@@ -525,22 +485,6 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const submissions = showRecent
 		? { results: [] as SubmissionRow[] }
 		: await cached(`table/${selectedCategory}/${sort}/${page}${filterKey}`, loadPage);
-	const searchClaims = showRecent
-		? await cached('home/search-claims', () =>
-				db
-					.prepare(
-						`SELECT c.id, c.category_id, contributor.name AS username, c.lower_radius, c.upper_radius, c.search_type,
-					 COALESCE(r.title, c.tool_text, '') AS tool_name, r.url AS tool_url,
-					 r.id AS tool_reference_id, c.comment, c.created_at
-					 FROM search_claims c
-					 JOIN contributors contributor ON contributor.id = c.contributor_id
-					 LEFT JOIN search_claim_resources cr ON cr.search_claim_id = c.id
-					 LEFT JOIN resources r ON r.id = cr.resource_id
-						 ORDER BY c.created_at DESC LIMIT ${SEARCH_CLAIM_LIMIT}`
-					)
-					.all<SearchClaimRow>()
-			)
-		: { results: [] as SearchClaimRow[] };
 	const recentResults = showRecent
 		? await cached('home/recent', async () => {
 				const joined = await db
@@ -553,7 +497,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					 category.format, category.notation,
 					 str.resource_id AS reference_id, str.role AS reference_role
 					 FROM (SELECT * FROM submissions
-					       ORDER BY discovered_at DESC, id DESC LIMIT 20) s
+					       ORDER BY discovered_at DESC, id DESC LIMIT 30) s
 					 JOIN contributors contributor ON contributor.id = s.contributor_id
 					 JOIN categories category ON category.id = s.category_id
 					 LEFT JOIN submission_resources str ON str.submission_id = s.id
@@ -563,6 +507,26 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 				return { results: foldReferences(joined.results) };
 			})
 		: { results: [] as RecentSubmissionRow[] };
+	// What the search claims say about this category: how many there are, and
+	// the furthest exhaustive search that starts at 0 (see /research/search-coverage/).
+	const coverage = showRecent
+		? null
+		: await (async () => {
+				const claims = await cached('home/search-claims', () => loadSearchClaims(db));
+				const own = claims.results.filter((claim) => claim.category_id === selectedCategory);
+				if (!own.length) return null;
+				const best = own
+					.filter(
+						(claim) => claim.search_type === 'exhaustive' && BigInt(claim.lower_radius) === 0n
+					)
+					.sort((left, right) =>
+						BigInt(left.upper_radius) < BigInt(right.upper_radius) ? 1 : -1
+					)[0];
+				return {
+					count: own.length,
+					best: best ? { upper: best.upper_radius, username: best.username } : null
+				};
+			})();
 	// Only the references page shows citation counts; here the list feeds the
 	// reference numbering and the datalist, so the counting subqueries are skipped.
 	const references = await cached('references', () =>
@@ -581,6 +545,22 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 				)
 			: { results: [] as TargetCoverageRow[] };
 	const total = categories.reduce((sum, category) => sum + Number(category.submission_count), 0);
+	// One entry per power for the bar of powers: where its tab leads (the category
+	// with the most results, else the first listed) and how many results it has.
+	const powers = Array.from(new Set(categories.map((category) => category.exponent)))
+		.sort((left, right) => left - right)
+		.map((exponent) => {
+			const own = categories.filter((category) => category.exponent === exponent);
+			const landing = own.reduce((best, category) =>
+				Number(category.submission_count) > Number(best.submission_count) ? category : best
+			);
+			return {
+				exponent,
+				path: categoryPath(landing),
+				total: own.reduce((sum, category) => sum + Number(category.submission_count), 0)
+			};
+		});
+	const recentCategoryIds = new Set(recentResults.results.map((result) => result.category_id));
 	const heading = selectedCategoryRow ? categoryHeading(selectedCategoryRow) : '';
 	const canonicalPath =
 		showRecent || !selectedCategoryRow ? '/' : categoryPath(selectedCategoryRow);
@@ -619,9 +599,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			: `Explore ${total} machine-verified equal sums of like powers, near misses, and integer-target solutions with complete equations, methods, and documented search bounds.`;
 
 	return {
-		categories,
+		// Only the categories of the power being read travel to the page: the site
+		// has close to two thousand, and the selector shows one power at a time.
+		categories: showRecent
+			? []
+			: categories.filter((category) => category.exponent === selectedCategoryRow?.exponent),
+		powers,
 		submissions: submissions.results,
-		searchClaims: searchClaims.results,
+		coverage,
 		// Research notes and open problems tagged with this category. Read live:
 		// posts change without bumping the site version that keys the cache.
 		researchPosts: showRecent ? [] : await loadPostsForCategory(db, selectedCategory),
@@ -635,6 +620,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		// The column appears once a filter or ?also=all asks for it.
 		alsoShown: alsoParameter !== null,
 		selectedCategory,
+		// The typeset name and equation of this category, for the selector's readout.
+		selectedTex:
+			!showRecent && selectedCategoryRow
+				? {
+						label: katex.renderToString(categoryLabelTex(selectedCategoryRow)),
+						equation: katex.renderToString(categoryEquationTex(selectedCategoryRow))
+					}
+				: null,
 		sort,
 		showRecent,
 		notationFormulas,
@@ -648,8 +641,17 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		metaDescription,
 		canonicalPath,
 		canonicalUrl,
+		// Paths of the categories this page links to: those of its power, the ones
+		// named on the home page, and those of the recent results.
 		categoryPaths: Object.fromEntries(
-			categories.map((category) => [category.id, categoryPath(category)])
+			categories
+				.filter(
+					(category) =>
+						category.exponent === selectedCategoryRow?.exponent ||
+						HOME_PAGE_CATEGORIES.has(category.id) ||
+						recentCategoryIds.has(category.id)
+				)
+				.map((category) => [category.id, categoryPath(category)])
 		),
 		// Filtered lists of lower exponents are views of the category, not pages of their own.
 		noindex: requestedSort === 'date' || alsoParameter !== null
@@ -784,7 +786,30 @@ export const actions: Actions = {
 		const verifiedResults: VerifiedResult[] = [];
 		const seenKeys = new Set<string>();
 		// A line is skipped when it adds nothing to any category.
-		const lineOutcome = equationLines.map(() => ({ candidates: 0, reason: '' }));
+		const lineOutcome = equationLines.map(() => ({
+			candidates: 0,
+			reason: '',
+			// Every reason a category did not take the line, for the table of results.
+			notes: [] as string[],
+			added: [] as CategoryShape[]
+		}));
+		const categoryName = (category: CategoryShape) =>
+			category.notation ??
+			`(${category.exponent}, ${category.left_count}, ${category.right_count})`;
+		const note = (index: number, text: string) => {
+			lineOutcome[index].reason ||= text;
+			if (!lineOutcome[index].notes.includes(text)) lineOutcome[index].notes.push(text);
+		};
+		// One row per pasted line: the categories it was added to and why not elsewhere.
+		const lineResults = () =>
+			equationLines.map((line, index) => ({
+				text: line.length > 400 ? `${line.slice(0, 400)}…` : line,
+				added: lineOutcome[index].added.map((category) => ({
+					name: categoryName(category),
+					path: categoryPath(category)
+				})),
+				notes: lineOutcome[index].notes
+			}));
 		for (const [index, line] of equationLines.entries()) {
 			let matches: CategoryMatch[];
 			try {
@@ -798,8 +823,10 @@ export const actions: Actions = {
 					];
 				}
 			} catch (error) {
-				lineOutcome[index].reason =
-					error instanceof Error ? error.message : 'That equation could not be verified.';
+				note(
+					index,
+					error instanceof Error ? error.message : 'That equation could not be verified.'
+				);
 				continue;
 			}
 			for (const { category, verified } of matches) {
@@ -809,15 +836,17 @@ export const actions: Actions = {
 						? ellipticFamilies(verified.left[0], verified.right)
 						: null;
 				if (category.id === ELLIPTIC_FAMILY_CATEGORY && familyK === null) {
-					lineOutcome[index].reason ||=
-						'(4, 1, 4) records only solutions in an elliptic-curve family, with e = a + k³(b + c + d) for a rational k or with two equal terms, and this one is in neither.';
+					note(
+						index,
+						'(4, 1, 4) records only solutions in an elliptic-curve family, with e = a + k³(b + c + d) for a rational k or with two equal terms, and this one is in neither.'
+					);
 					continue;
 				}
 				const serializedLeft = serializeTerms(verified.left);
 				const serializedRight = serializeTerms(verified.right);
 				const key = `${category.id}\u0000${identityKey(serializedLeft, serializedRight, category)}`;
 				if (seenKeys.has(key)) {
-					lineOutcome[index].reason ||= 'the identity occurs more than once in this paste.';
+					note(index, 'the identity occurs more than once in this paste.');
 					continue;
 				}
 				seenKeys.add(key);
@@ -863,19 +892,21 @@ export const actions: Actions = {
 			if (!existingKeys.has(result.key)) return true;
 			lineOutcome[result.line].candidates -= 1;
 			lineOutcome[result.line].reason ||= 'the result is already on the leaderboard.';
+			const already = `already in ${categoryName(result.category)}.`;
+			if (!lineOutcome[result.line].notes.includes(already))
+				lineOutcome[result.line].notes.push(already);
 			return false;
 		});
+		for (const result of newResults) lineOutcome[result.line].added.push(result.category);
 		const skipped = lineOutcome
 			.map((outcome, index) => ({ ...outcome, index }))
 			.filter((outcome) => outcome.candidates === 0);
 		const skippedCount = skipped.length;
-		const firstSkippedReason = skipped.length
-			? `Line ${skipped[0].index + 1}: ${skipped[0].reason}`
-			: '';
 		if (newResults.length === 0) {
 			return fail(409, {
 				kind: 'identity' as const,
-				message: `No results were added; ${equationLines.length === 1 ? 'the line was' : `all ${equationLines.length} lines were`} invalid or duplicated. ${firstSkippedReason}`,
+				message: 'No results were added.',
+				lines: lineResults(),
 				categoryId,
 				username,
 				equationInput
@@ -944,9 +975,6 @@ export const actions: Actions = {
 			entry.count += 1;
 			addedPerCategory.set(category.id, entry);
 		}
-		const categoryName = (category: CategoryShape) =>
-			category.notation ??
-			`(${category.exponent}, ${category.left_count}, ${category.right_count})`;
 		const destinations = [...addedPerCategory.values()]
 			.map(({ category, count }) => `${count} to ${categoryName(category)}`)
 			.join(', ');
@@ -968,160 +996,11 @@ export const actions: Actions = {
 		return {
 			kind: 'identity' as const,
 			success: true,
-			message: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} verified exactly and added to the public leaderboard (${destinations}).${skippedCount ? ` ${skippedCount} ${skippedCount === 1 ? 'line was' : 'lines were'} skipped because they were invalid or duplicated.` : ''}`,
+			message: `${equationLines.length - skippedCount} of ${equationLines.length} ${equationLines.length === 1 ? 'line' : 'lines'} added (${destinations}).`,
+			lines: lineResults(),
 			categoryId,
 			username: '',
 			equationInput: ''
-		};
-	},
-
-	claimSearch: async (event) => {
-		const { request, platform } = event;
-		const db = platform?.env.DB;
-		if (!db) {
-			return fail(503, {
-				kind: 'claim' as const,
-				message: 'The database is not available in this environment.'
-			});
-		}
-
-		const data = await request.formData();
-		const categoryId = String(data.get('category') ?? '');
-		const username = String(data.get('username') ?? '').trim();
-		const rawLowerRadius = String(data.get('lowerRadius') ?? '')
-			.trim()
-			.replaceAll(',', '');
-		const rawUpperRadius = String(data.get('upperRadius') ?? '')
-			.trim()
-			.replaceAll(',', '');
-		const searchType = String(data.get('searchType') ?? '');
-		const toolName = String(data.get('toolName') ?? '').trim();
-		const toolUrl = String(data.get('toolUrl') ?? '').trim();
-		const comment = String(data.get('comment') ?? '').trim();
-		const website = String(data.get('claimWebsite') ?? '');
-		const claimValues = {
-			kind: 'claim' as const,
-			categoryId,
-			username,
-			lowerRadius: rawLowerRadius,
-			upperRadius: rawUpperRadius,
-			searchType,
-			toolName,
-			toolUrl,
-			comment
-		};
-
-		if (website) return fail(400, { ...claimValues, message: 'The claim could not be accepted.' });
-		const usernameError = validateUsername(username);
-		if (usernameError) return fail(400, { ...claimValues, message: usernameError });
-		if (!/^\d{1,50}$/.test(rawLowerRadius) || BigInt(rawLowerRadius) < 0n) {
-			return fail(400, { ...claimValues, message: 'Enter a non-negative lower radius.' });
-		}
-		if (!/^\d{1,50}$/.test(rawUpperRadius) || BigInt(rawUpperRadius) < 1n) {
-			return fail(400, { ...claimValues, message: 'Enter a positive upper radius.' });
-		}
-		if (BigInt(rawLowerRadius) >= BigInt(rawUpperRadius)) {
-			return fail(400, {
-				...claimValues,
-				message: 'The lower radius must be below the upper radius.'
-			});
-		}
-		if (searchType !== 'exhaustive' && searchType !== 'partial') {
-			return fail(400, { ...claimValues, message: 'Choose a valid search type.' });
-		}
-		if (toolName.length < 2 || toolName.length > 80) {
-			return fail(400, { ...claimValues, message: 'Name the tool or program in 2–80 characters.' });
-		}
-		if (comment.length > 500) {
-			return fail(400, { ...claimValues, message: 'Keep the search notes to 500 characters.' });
-		}
-		if (toolUrl.length > 300) {
-			return fail(400, { ...claimValues, message: 'The tool link is too long.' });
-		}
-		const toolUrlError = validateHttpUrl(toolUrl);
-		if (toolUrlError) return fail(400, { ...claimValues, message: toolUrlError });
-		const category = await db
-			.prepare('SELECT id FROM categories WHERE id = ?')
-			.bind(categoryId)
-			.first<{ id: string }>();
-		if (!category) return fail(400, { ...claimValues, message: 'Choose a valid category.' });
-		const claimCount = await db
-			.prepare('SELECT COUNT(*) AS count FROM search_claims')
-			.first<{ count: number }>();
-		if (Number(claimCount?.count ?? 0) >= SEARCH_CLAIM_LIMIT) {
-			return fail(409, {
-				...claimValues,
-				message: `The search coverage archive has reached its limit of ${SEARCH_CLAIM_LIMIT} claims.`
-			});
-		}
-
-		const normalizedLowerRadius = BigInt(rawLowerRadius).toString();
-		const normalizedUpperRadius = BigInt(rawUpperRadius).toString();
-		try {
-			const claimId = crypto.randomUUID();
-			const statements = [
-				db.prepare('INSERT OR IGNORE INTO contributors (name) VALUES (?)').bind(username),
-				db
-					.prepare(
-						`INSERT INTO search_claims
-					 (id, category_id, contributor_id, lower_radius, upper_radius,
-					  search_type, tool_text, comment)
-					 SELECT ?, ?, id, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
-					)
-					.bind(
-						claimId,
-						categoryId,
-						normalizedLowerRadius,
-						normalizedUpperRadius,
-						searchType,
-						toolUrl ? null : toolName,
-						comment || null,
-						username
-					)
-			];
-			if (toolUrl) {
-				statements.push(
-					db
-						.prepare(`INSERT OR IGNORE INTO resources (title, url) VALUES (?, ?)`)
-						.bind(toolName, toolUrl),
-					db
-						.prepare(
-							`INSERT INTO search_claim_resources (search_claim_id, resource_id)
-							 SELECT ?, id FROM resources WHERE url = ?`
-						)
-						.bind(claimId, toolUrl)
-				);
-			}
-			await db.batch(statements);
-		} catch (error) {
-			if (error instanceof Error && /search coverage limit reached/i.test(error.message)) {
-				return fail(409, {
-					...claimValues,
-					message: `The search coverage archive has reached its limit of ${SEARCH_CLAIM_LIMIT} claims.`
-				});
-			}
-			if (error instanceof Error && /unique/i.test(error.message)) {
-				return fail(409, { ...claimValues, message: 'That search claim is already recorded.' });
-			}
-			throw error;
-		}
-
-		notify(event, {
-			subject: `Search claim on (${categoryId.replaceAll('-', ',')})`,
-			by: `${username} (visitor)`,
-			path: '/',
-			details: [
-				`Range: ${normalizedLowerRadius} to ${normalizedUpperRadius} (${searchType})`,
-				toolName && `Tool: ${toolName} ${toolUrl}`,
-				comment && `Comment: ${comment.slice(0, 500)}`
-			]
-		});
-
-		return {
-			kind: 'claim' as const,
-			success: true,
-			message: 'Search coverage claim published.',
-			categoryId
 		};
 	}
 };

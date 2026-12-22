@@ -2,18 +2,22 @@
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 
-	// The bar at the top of every page. `links` adds page-specific links after
-	// the section links; `children` is rendered under the bar. From tablet width
-	// up the bar stays at the top of the window while the page scrolls (it is
-	// one line there; its height is --site-bar in layout.css, which the sticky
-	// table headers sit below). What is under the bar scrolls away as before.
+	// The bar at the top of every page: the sections as tabs, then the Contribute
+	// button. `links` adds page-specific links before the button, and `contribute`
+	// replaces the button (the archive opens its form in place);
+	// `children` is rendered under the bar. From desktop width up the bar stays at
+	// the top of the window while the page scrolls (it is one line there; its
+	// height is --site-bar in layout.css, which the sticky table headers sit
+	// below). What is under the bar scrolls away as before.
 	let {
 		active,
 		links,
+		contribute,
 		children
 	}: {
 		active: 'archive' | 'research' | 'references';
 		links?: Snippet;
+		contribute?: Snippet;
 		children?: Snippet;
 	} = $props();
 
@@ -24,11 +28,11 @@
 	] as const;
 </script>
 
-<header class="site-bar top-0 z-20 border-b border-[#b9b9b4] bg-white sm:sticky">
-	<div
-		class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6"
-	>
-		<div class="flex items-center gap-2.5">
+<header class="site-bar top-0 z-20 border-b border-[#b9b9b4] bg-white lg:sticky">
+	<div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 px-4 sm:px-6">
+		<!-- The bar has no vertical padding of its own: the title carries it, and the
+		     tabs stretch over the full height of their row. -->
+		<div class="flex items-center gap-2.5 py-3">
 			<a
 				href="https://jorisperrenet.com/"
 				aria-label="Joris Perrenet’s website"
@@ -46,17 +50,37 @@
 				>Equal Sums of Like Powers</a
 			>
 		</div>
-		<nav class="flex flex-wrap items-center gap-4 text-sm text-[#555]" aria-label="Site navigation">
+		<nav
+			class="flex flex-wrap items-stretch gap-x-1 self-stretch text-sm"
+			aria-label="Site navigation"
+		>
+			<!-- The sections as tabs. A tab is as tall as its row, so the line under
+			     the current one always lies on the bottom edge of that row: the edge
+			     of the bar when the bar is one line, and under the tabs when it wraps. -->
 			{#each sections as section (section.id)}
-				{#if section.id === active}
-					<a href={section.href} class="font-bold text-[#202020]" aria-current="page"
-						>{section.label}</a
-					>
-				{:else}
-					<a href={section.href} class="text-[#0645ad] hover:underline">{section.label}</a>
-				{/if}
+				<a
+					href={section.href}
+					aria-current={section.id === active ? 'page' : undefined}
+					class={[
+						'flex items-center border-b-[3px] px-2.5 pt-[11px] pb-2 whitespace-nowrap',
+						section.id === active
+							? 'border-[#202020] font-bold text-[#202020]'
+							: 'border-transparent text-[#0645ad] hover:border-[#bbb]'
+					]}>{section.label}</a
+				>
 			{/each}
-			{@render links?.()}
+			{#if links}
+				<span class="ml-2 flex flex-wrap items-center gap-3 py-2 text-[#555]"
+					>{@render links()}</span
+				>
+			{/if}
+			<span class="ml-2 flex items-center py-2">
+				{#if contribute}
+					{@render contribute()}
+				{:else}
+					<a href={resolve('/#contribute')} data-sveltekit-reload class="site-button">Contribute</a>
+				{/if}
+			</span>
 		</nav>
 	</div>
 </header>

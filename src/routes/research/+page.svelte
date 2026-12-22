@@ -79,6 +79,20 @@
 	</p>
 </div>
 
+<a
+	href={resolve('/research/search-coverage/')}
+	class="group mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border border-[#888] bg-white px-4 py-3 hover:bg-[#f2f2ee]"
+>
+	<span>
+		<span class="block font-serif text-xl font-bold text-[#202020]">Search coverage</span>
+		<span class="block text-sm leading-6 text-[#444]">
+			Which categories have been searched, how far, by whom and with which program. Report your own
+			completed search there.
+		</span>
+	</span>
+	<span class="site-button group-hover:bg-[#d8d8d2]">Open the table →</span>
+</a>
+
 {#if data.editor}
 	<section
 		class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 border border-[#888] bg-white px-4 py-3"
