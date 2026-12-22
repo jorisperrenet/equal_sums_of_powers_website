@@ -15,7 +15,7 @@
 	import { AUTO_CATEGORY } from '$lib/auto-category';
 	import { formatAlso, parseAlso, signedForm } from '$lib/multigrade';
 	import { parseStoredTerms } from '$lib/terms';
-	import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
+	import { categoryEquationHtml, categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 
 	type ArchiveHref =
 		`/${string}/${string}/` | `/${string}/${string}/?${string}` | `/${string}/${string}/#${string}`;
@@ -340,26 +340,6 @@
 	// Darker with more solutions, in four steps.
 	function tint(count: number) {
 		return count < 10 ? 't1' : count < 100 ? 't2' : count < 1000 ? 't3' : 't4';
-	}
-
-	// The equation of a category with letters, as markup: a⁴ = b⁴ + c⁴ + d⁴, or
-	// with indices once a side has more than four terms.
-	function equationHtml(category: Category) {
-		const { exponent, left_count: left, right_count: right, format } = category;
-		const power = `<sup>${exponent}</sup>`;
-		const letters = (amount: number, from: number) =>
-			Array.from(
-				{ length: amount },
-				(_, index) => `<i>${String.fromCharCode(97 + from + index)}</i>${power}`
-			).join(' + ');
-		const indexed = (amount: number, letter: string) =>
-			`<i>${letter}</i><sub>1</sub>${power} + ⋯ + <i>${letter}</i><sub>${amount}</sub>${power}`;
-		if (format === 'target')
-			return `${left <= 4 ? letters(left, 0) : indexed(left, 'a')} = <i>N</i>`;
-		const one = left <= 4 ? letters(left, 0) : indexed(left, 'a');
-		const other =
-			left <= 4 && right <= 4 ? letters(right, left) : indexed(right, left <= 4 ? 'x' : 'b');
-		return `${one} = ${other}${format === 'near_miss' ? ' ± 1' : ''}`;
 	}
 
 	function shortNotation(category: Category) {
@@ -797,7 +777,7 @@
 										>{/if}
 									<span class="ml-2 text-base whitespace-nowrap">
 										{#if tex}{@html tex.equation}{:else}<span class="font-serif"
-												>{@html equationHtml(shown)}</span
+												>{@html categoryEquationHtml(shown)}</span
 											>{/if}
 									</span>
 								</p>

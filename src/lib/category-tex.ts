@@ -1,6 +1,5 @@
 // The name and the equation of a category as TeX, for the selector's readout:
-// "(6, 3, 3)" with a^6+b^6+c^6=d^6+e^6+f^6, or with indices once a side has
-// more than four terms.
+// "(6, 3, 3)" with x_1^6+x_2^6+x_3^6=y_1^6+y_2^6+y_3^6.
 
 export type TexCategory = {
 	exponent: number;
@@ -16,18 +15,32 @@ export function categoryLabelTex(category: TexCategory): string {
 	return label.replaceAll('∤', '\\nmid ').replaceAll('±', '\\pm ').replaceAll(';', ';\\,');
 }
 
+// One side of the equation: every term written out up to four terms, the first
+// and the last with dots between them beyond that. The letters are those of the
+// notation on the home page: x on the left, y on the right.
+function sideTerms(amount: number): (number | null)[] {
+	return amount <= 4 ? Array.from({ length: amount }, (_, index) => index + 1) : [1, null, amount];
+}
+
 export function categoryEquationTex(category: TexCategory): string {
 	const { exponent, left_count: left, right_count: right, format } = category;
-	const letters = (amount: number, from: number) =>
-		Array.from(
-			{ length: amount },
-			(_, index) => `${String.fromCharCode(97 + from + index)}^{${exponent}}`
-		).join('+');
-	const indexed = (amount: number, letter: string) =>
-		`${letter}_1^{${exponent}}+\\cdots+${letter}_{${amount}}^{${exponent}}`;
-	const one = left <= 4 ? letters(left, 0) : indexed(left, 'a');
-	if (format === 'target') return `${one}=N`;
-	const other =
-		left <= 4 && right <= 4 ? letters(right, left) : indexed(right, left <= 4 ? 'x' : 'b');
-	return `${one}=${other}${format === 'near_miss' ? '\\pm 1' : ''}`;
+	const side = (amount: number, letter: string) =>
+		sideTerms(amount)
+			.map((index) => (index === null ? '\\cdots' : `${letter}_{${index}}^{${exponent}}`))
+			.join('+');
+	if (format === 'target') return `${side(left, 'x')}=N`;
+	return `${side(left, 'x')}=${side(right, 'y')}${format === 'near_miss' ? '\\pm 1' : ''}`;
+}
+
+// The same equation as plain markup, shown until KaTeX has loaded.
+export function categoryEquationHtml(category: TexCategory): string {
+	const { exponent, left_count: left, right_count: right, format } = category;
+	const side = (amount: number, letter: string) =>
+		sideTerms(amount)
+			.map((index) =>
+				index === null ? '⋯' : `<i>${letter}</i><sub>${index}</sub><sup>${exponent}</sup>`
+			)
+			.join(' + ');
+	if (format === 'target') return `${side(left, 'x')} = <i>N</i>`;
+	return `${side(left, 'x')} = ${side(right, 'y')}${format === 'near_miss' ? ' ± 1' : ''}`;
 }
