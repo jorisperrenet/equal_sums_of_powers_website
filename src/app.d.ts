@@ -20,6 +20,8 @@ declare global {
 				NOTIFY_EMAIL?: SendEmail;
 				NOTIFY_TO?: string;
 				NOTIFY_FROM?: string;
+				// Set in .dev.vars to report D1 rows read and written per request.
+				COUNT_ROWS?: string;
 			};
 			ctx: ExecutionContext;
 			caches: CacheStorage;

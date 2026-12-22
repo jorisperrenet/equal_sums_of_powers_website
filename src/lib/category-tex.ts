@@ -44,3 +44,17 @@ export function categoryEquationHtml(category: TexCategory): string {
 	if (format === 'target') return `${side(left, 'x')} = <i>N</i>`;
 	return `${side(left, 'x')} = ${side(right, 'y')}${format === 'near_miss' ? ' ± 1' : ''}`;
 }
+
+// The equation of a multigrade for the readout of the Multigrade page:
+// x_1^k+x_2^k+x_3^k=y_1^k+\cdots+y_5^k, k=2,6. Without numbers of terms the
+// sides run to x_a and y_b. Several sets of powers are joined by "or".
+export function multigradeEquationTex(shape: [number, number] | null, powerSets: string[]) {
+	const side = (amount: number | null, letter: string, last: string) =>
+		amount === null
+			? `${letter}_{1}^{k}+\\cdots+${letter}_{${last}}^{k}`
+			: sideTerms(amount)
+					.map((index) => (index === null ? '\\cdots' : `${letter}_{${index}}^{k}`))
+					.join('+');
+	const powers = powerSets.map((set) => `k=${set.replaceAll(' ', '')}`).join('\\text{ or }');
+	return `${side(shape?.[0] ?? null, 'x', 'a')}=${side(shape?.[1] ?? null, 'y', 'b')},\\quad ${powers}`;
+}

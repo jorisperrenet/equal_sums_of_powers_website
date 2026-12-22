@@ -96,6 +96,25 @@ export function signedForm(left: bigint[], right: bigint[], exponent: number) {
 	return { left: signed.slice(0, left.length), right: signed.slice(left.length) };
 }
 
+// Signed terms written out for a note: "−405^1 + 140 …" without the exponent
+// for first powers.
+export function formatSignedSide(terms: bigint[], exponent: number) {
+	return terms
+		.map((term, index) => {
+			const base = `${term < 0n ? -term : term}${exponent > 1 ? `^${exponent}` : ''}`;
+			return index === 0 ? `${term < 0n ? '−' : ''}${base}` : `${term < 0n ? '−' : '+'} ${base}`;
+		})
+		.join(' ');
+}
+
+// The note on a power that holds only with signs: the identity with the signs
+// for which the j-th powers agree, or '' when none are found.
+export function signedNote(left: bigint[], right: bigint[], exponent: number) {
+	const form = signedForm(left, right, exponent);
+	if (!form) return '';
+	return `With these signs: ${formatSignedSide(form.left, exponent)} = ${formatSignedSide(form.right, exponent)}`;
+}
+
 // Whether some choice of signs can make the residues sum to zero modulo the
 // screening prime: the same split into halves as zeroSigns, in plain numbers.
 // A yes may be a coincidence (about one in a thousand); a no is certain.

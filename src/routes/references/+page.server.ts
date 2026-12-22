@@ -15,13 +15,21 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		? await cached('references-page', () =>
 				db
 					.prepare(
-						// Submission citations are counted by triggers (migration 0025); the
-						// claim and category link tables are small enough to count live.
+						// Submission citations are counted by triggers (migration 0025). The
+						// claim, category and multigrade link tables are small and are each
+						// counted in one pass; a count per reference would read them once
+						// for every reference.
 						`SELECT r.id, r.title, r.url,
-				 COALESCE(sc.submission_count, 0) +
-				 (SELECT COUNT(DISTINCT search_claim_id) FROM search_claim_resources cr WHERE cr.resource_id = r.id) +
-				 (SELECT COUNT(DISTINCT category_id) FROM category_resources gr WHERE gr.resource_id = r.id) AS usage_count
-				 FROM resources r LEFT JOIN resource_submission_counts sc ON sc.resource_id = r.id
+				 COALESCE(sc.submission_count, 0) + COALESCE(cr.uses, 0) + COALESCE(gr.uses, 0) +
+				 COALESCE(mr.uses, 0) AS usage_count
+				 FROM resources r
+				 LEFT JOIN resource_submission_counts sc ON sc.resource_id = r.id
+				 LEFT JOIN (SELECT resource_id, COUNT(DISTINCT search_claim_id) AS uses
+				            FROM search_claim_resources GROUP BY resource_id) cr ON cr.resource_id = r.id
+				 LEFT JOIN (SELECT resource_id, COUNT(DISTINCT category_id) AS uses
+				            FROM category_resources GROUP BY resource_id) gr ON gr.resource_id = r.id
+				 LEFT JOIN (SELECT resource_id, COUNT(DISTINCT multigrade_id) AS uses
+				            FROM multigrade_resources GROUP BY resource_id) mr ON mr.resource_id = r.id
 				 ORDER BY r.id ASC`
 					)
 					.all<ReferenceRow>()

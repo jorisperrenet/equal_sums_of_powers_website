@@ -12,6 +12,9 @@ import { categoryCondition } from '$lib/category-conditions';
 import { categorySearchDescription, categorySearchTitle } from '$lib/category-seo';
 import { identityKey } from '$lib/identity';
 import { createQueryCache } from '$lib/server/cache';
+import { matchMultigrade } from '$lib/server/multigrade-submission';
+import { categoryEdges } from '$lib/multigrade-limits';
+import { loadPowers, powerOfCategory } from '$lib/server/power-version';
 import { validateHttpUrl, validateUsername } from '$lib/server/validation';
 import { loadSearchClaims } from '$lib/server/search-claims';
 import {
@@ -173,12 +176,13 @@ function categoryHeading(category: CategoryRow) {
 
 // `submission_count` is maintained by triggers (migration 0023), so this reads
 // one row per category instead of touching every submission on every request.
-async function getCategories(db: D1Database) {
+// A category page needs the categories of its own power only.
+async function getCategories(db: D1Database, power?: number | null) {
 	const result = await db
 		.prepare(
 			`SELECT c.id, c.exponent, c.left_count, c.right_count,
 			 c.format, c.notation, c.note, c.submission_count
-			 FROM categories c
+			 FROM categories c ${power ? `WHERE c.exponent = ${power}` : ''}
 			 ORDER BY (c.left_count + c.right_count) ASC, c.exponent DESC, c.left_count DESC`
 		)
 		.all<CategoryRow>();
@@ -230,8 +234,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 
 	// Shared pieces (categories, references, the home lists) are cached apart
 	// from each table page, so they stay warm across every URL of the site.
-	const cached = createQueryCache(platform, url.origin);
-	const categories = await cached('categories', () => getCategories(db));
+	// A category page is kept under the version of its power (migration 0082)
+	// and reads that power's categories only; the home page shows the whole site.
+	const power = powerOfCategory(requested);
+	const cached = createQueryCache(platform, url.origin, power);
+	// The home page lists no categories; the ones it links to are named by id.
+	const categories = power
+		? await cached(`categories/${power}`, () => getCategories(db, power))
+		: [];
 	if (requested && !categories.some((category) => category.id === requested)) {
 		error(404, 'Unknown power-sum category');
 	}
@@ -544,22 +554,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 						.all<TargetCoverageRow>()
 				)
 			: { results: [] as TargetCoverageRow[] };
-	const total = categories.reduce((sum, category) => sum + Number(category.submission_count), 0);
-	// One entry per power for the bar of powers: where its tab leads (the category
-	// with the most results, else the first listed) and how many results it has.
-	const powers = Array.from(new Set(categories.map((category) => category.exponent)))
-		.sort((left, right) => left - right)
-		.map((exponent) => {
-			const own = categories.filter((category) => category.exponent === exponent);
-			const landing = own.reduce((best, category) =>
-				Number(category.submission_count) > Number(best.submission_count) ? category : best
-			);
-			return {
-				exponent,
-				path: categoryPath(landing),
-				total: own.reduce((sum, category) => sum + Number(category.submission_count), 0)
-			};
-		});
+	// One entry per power for the bar of powers. Its tab leads to the address of
+	// the power, which goes on to that power's category with the most results.
+	const powers = await cached('powers', () => loadPowers(db));
+	const total = powers.reduce((sum, group) => sum + group.total, 0);
 	const recentCategoryIds = new Set(recentResults.results.map((result) => result.category_id));
 	const heading = selectedCategoryRow ? categoryHeading(selectedCategoryRow) : '';
 	const canonicalPath =
@@ -641,18 +639,17 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		metaDescription,
 		canonicalPath,
 		canonicalUrl,
-		// Paths of the categories this page links to: those of its power, the ones
-		// named on the home page, and those of the recent results.
-		categoryPaths: Object.fromEntries(
-			categories
-				.filter(
-					(category) =>
-						category.exponent === selectedCategoryRow?.exponent ||
-						HOME_PAGE_CATEGORIES.has(category.id) ||
-						recentCategoryIds.has(category.id)
-				)
-				.map((category) => [category.id, categoryPath(category)])
-		),
+		// Paths of the categories this page links to: those of its power on a
+		// category page; on the home page the ones it names and those of the
+		// recent results. A category's id begins with its power, which is all a
+		// path needs.
+		categoryPaths: Object.fromEntries([
+			...categories.map((category) => [category.id, categoryPath(category)]),
+			...(showRecent ? [...HOME_PAGE_CATEGORIES, ...recentCategoryIds] : []).flatMap((id) => {
+				const exponent = powerOfCategory(id);
+				return exponent ? [[id, categoryPath({ id, exponent })]] : [];
+			})
+		]),
 		// Filtered lists of lower exponents are views of the category, not pages of their own.
 		noindex: requestedSort === 'date' || alsoParameter !== null
 	};
@@ -795,6 +792,26 @@ export const actions: Actions = {
 			line: number;
 		};
 		const verifiedResults: VerifiedResult[] = [];
+		// Lines that fit no category but belong on the Multigrade page
+		// (src/lib/server/multigrade-submission.ts).
+		type MultigradeResult = {
+			exponent: number;
+			leftCount: number;
+			rightCount: number;
+			left: string;
+			right: string;
+			powers: number[];
+			exponents: string;
+			line: number;
+		};
+		const multigradeResults: MultigradeResult[] = [];
+		const edges = categoryEdges(
+			allCategories.filter(
+				(category) =>
+					category.format === 'equality' &&
+					category.id === `${category.exponent}-${category.left_count}-${category.right_count}`
+			)
+		);
 		const seenKeys = new Set<string>();
 		// A line is skipped when it adds nothing to any category.
 		const lineOutcome = equationLines.map(() => ({
@@ -802,7 +819,9 @@ export const actions: Actions = {
 			reason: '',
 			// Every reason a category did not take the line, for the table of results.
 			notes: [] as string[],
-			added: [] as CategoryShape[]
+			added: [] as CategoryShape[],
+			// The powers of a line that was added to the Multigrade page.
+			multigrade: null as number[] | null
 		}));
 		const categoryName = (category: CategoryShape) =>
 			category.notation ??
@@ -815,10 +834,20 @@ export const actions: Actions = {
 		const lineResults = () =>
 			equationLines.map((line, index) => ({
 				text: line.length > 400 ? `${line.slice(0, 400)}…` : line,
-				added: lineOutcome[index].added.map((category) => ({
-					name: categoryName(category),
-					path: categoryPath(category)
-				})),
+				added: [
+					...lineOutcome[index].added.map((category) => ({
+						name: categoryName(category),
+						path: categoryPath(category)
+					})),
+					...(lineOutcome[index].multigrade
+						? [
+								{
+									name: `Multigrade, k = ${lineOutcome[index].multigrade!.join(', ')}`,
+									path: `/multigrade/?k=${lineOutcome[index].multigrade!.join(',')}`
+								}
+							]
+						: [])
+				],
 				notes: lineOutcome[index].notes
 			}));
 		for (const [index, line] of equationLines.entries()) {
@@ -826,7 +855,32 @@ export const actions: Actions = {
 			try {
 				if (automatic) {
 					const found = matchCategories(line, allCategories);
-					if (!found.matches.length) throw new Error(found.reason);
+					if (!found.matches.length) {
+						// No category takes it: it may still be a multigrade.
+						const multigrade = matchMultigrade(line, edges);
+						if (!('match' in multigrade)) throw new Error(multigrade.reason ?? found.reason);
+						const { exponent, verified, powers, exponents } = multigrade.match;
+						const left = serializeTerms(verified.left);
+						const right = serializeTerms(verified.right);
+						const key = `multigrade\u0000${left}=${right}`;
+						if (seenKeys.has(key)) {
+							note(index, 'the identity occurs more than once in this paste.');
+							continue;
+						}
+						seenKeys.add(key);
+						lineOutcome[index].candidates += 1;
+						multigradeResults.push({
+							exponent,
+							leftCount: verified.left.length,
+							rightCount: verified.right.length,
+							left,
+							right,
+							powers,
+							exponents,
+							line: index
+						});
+						continue;
+					}
 					matches = found.matches;
 				} else {
 					matches = [
@@ -909,11 +963,33 @@ export const actions: Actions = {
 			return false;
 		});
 		for (const result of newResults) lineOutcome[result.line].added.push(result.category);
+		// The multigrades table holds each identity once.
+		const existingMultigrades = new Set<string>();
+		for (let start = 0; start < multigradeResults.length; start += 90) {
+			const chunk = multigradeResults.slice(start, start + 90);
+			const existing = await db
+				.prepare(
+					`SELECT left_terms, right_terms FROM multigrades
+					 WHERE left_terms IN (${chunk.map(() => '?').join(', ')})`
+				)
+				.bind(...chunk.map((result) => result.left))
+				.all<{ left_terms: string; right_terms: string }>();
+			for (const row of existing.results) {
+				existingMultigrades.add(`${row.left_terms}=${row.right_terms}`);
+			}
+		}
+		const newMultigrades = multigradeResults.filter((result) => {
+			if (!existingMultigrades.has(`${result.left}=${result.right}`)) return true;
+			lineOutcome[result.line].candidates -= 1;
+			note(result.line, 'already on the Multigrade page.');
+			return false;
+		});
+		for (const result of newMultigrades) lineOutcome[result.line].multigrade = result.powers;
 		const skipped = lineOutcome
 			.map((outcome, index) => ({ ...outcome, index }))
 			.filter((outcome) => outcome.candidates === 0);
 		const skippedCount = skipped.length;
-		if (newResults.length === 0) {
+		if (newResults.length === 0 && newMultigrades.length === 0) {
 			return fail(409, {
 				kind: 'identity' as const,
 				message: 'No results were added.',
@@ -946,6 +1022,28 @@ export const actions: Actions = {
 					)
 				)
 			];
+			const multigradeIds = newMultigrades.map(() => crypto.randomUUID());
+			const multigradeStatement = db.prepare(
+				`INSERT INTO multigrades
+					 (id, exponent, left_count, right_count, contributor_id, left_terms, right_terms,
+					  exponents, tool_text)
+					 SELECT ?, ?, ?, ?, id, ?, ?, ?, ? FROM contributors WHERE name = ?`
+			);
+			newMultigrades.forEach((result, index) =>
+				statements.push(
+					multigradeStatement.bind(
+						multigradeIds[index],
+						result.exponent,
+						result.leftCount,
+						result.rightCount,
+						result.left,
+						result.right,
+						result.exponents,
+						resultToolUrl ? null : resultToolName || null,
+						username
+					)
+				)
+			);
 			if (resultToolUrl) {
 				statements.push(
 					db
@@ -962,6 +1060,18 @@ export const actions: Actions = {
 								 WHERE submissions.id = ? AND resources.url = ?`
 							)
 							.bind(submissionId, resultToolUrl)
+					);
+				}
+				for (const multigradeId of multigradeIds) {
+					statements.push(
+						db
+							.prepare(
+								`INSERT OR IGNORE INTO multigrade_resources (multigrade_id, resource_id, role)
+								 SELECT multigrades.id, resources.id, 'tool'
+								 FROM multigrades, resources
+								 WHERE multigrades.id = ? AND resources.url = ?`
+							)
+							.bind(multigradeId, resultToolUrl)
 					);
 				}
 			}
@@ -986,12 +1096,16 @@ export const actions: Actions = {
 			entry.count += 1;
 			addedPerCategory.set(category.id, entry);
 		}
-		const destinations = [...addedPerCategory.values()]
-			.map(({ category, count }) => `${count} to ${categoryName(category)}`)
-			.join(', ');
+		const destinations = [
+			...[...addedPerCategory.values()].map(
+				({ category, count }) => `${count} to ${categoryName(category)}`
+			),
+			...(newMultigrades.length ? [`${newMultigrades.length} to Multigrade`] : [])
+		].join(', ');
+		const addedCount = newResults.length + newMultigrades.length;
 
 		notify(event, {
-			subject: `${newResults.length} ${newResults.length === 1 ? 'result' : 'results'} added: ${destinations}`,
+			subject: `${addedCount} ${addedCount === 1 ? 'result' : 'results'} added: ${destinations}`,
 			by: `${username} (visitor)`,
 			path: '/',
 			details: [
@@ -1001,7 +1115,8 @@ export const actions: Actions = {
 		});
 		indexNow(event, [
 			'/',
-			...[...addedPerCategory.values()].map(({ category }) => categoryPath(category))
+			...[...addedPerCategory.values()].map(({ category }) => categoryPath(category)),
+			...(newMultigrades.length ? ['/multigrade/'] : [])
 		]);
 
 		return {

@@ -1,0 +1,300 @@
+import type { PageServerLoad } from './$types';
+import katex from 'katex';
+import { createQueryCache } from '$lib/server/cache';
+import { loadPowers, powerPath } from '$lib/server/power-version';
+import { multigradeEquationTex } from '$lib/category-tex';
+import { parseAlso } from '$lib/multigrade';
+import { categoryEdges, gridRows } from '$lib/multigrade-limits';
+
+// The Multigrade page: every solution that holds for more than one power. It
+// reads two stores: the solutions of the categories that also hold for a lower
+// power (submissions.also_exponents), and the multigrades whose numbers of
+// terms have no category (the multigrades table, migration 0080).
+
+const PAGE_SIZE = 200;
+const MAX_POWER = 20;
+
+// One group of solutions that share their largest power, their numbers of
+// terms and the powers they hold for.
+type Group = { top: number; a: number; b: number; powers: number[]; count: number };
+
+type Row = {
+	id: string;
+	category_id: string | null;
+	exponent: number;
+	left_count: number;
+	right_count: number;
+	left_terms: string;
+	right_terms: string;
+	also: string;
+	username: string;
+	created_at: string;
+	date_note: string | null;
+	tool_text: string | null;
+	// [[left], [right]] with the signs under which every power holds, if stored.
+	signed_terms: string | null;
+};
+
+// The powers named in ?k=1,2,6, without repeats and in order.
+function pickedPowers(value: string | null) {
+	const powers = (value ?? '')
+		.split(',')
+		.filter((token) => /^\d{1,2}$/.test(token))
+		.map(Number)
+		.filter((power) => power >= 1 && power <= MAX_POWER);
+	return [...new Set(powers)].sort((left, right) => left - right);
+}
+
+export const load: PageServerLoad = async ({ platform, url }) => {
+	const db = platform?.env.DB;
+	const picked = pickedPowers(url.searchParams.get('k'));
+	const shapeMatch = (url.searchParams.get('shape') ?? '').match(/^(\d{1,2}),(\d{1,2})$/);
+	const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
+	const empty = {
+		picked,
+		shape: null as [number, number] | null,
+		powers: [] as { exponent: number; path: string; total: number }[],
+		counts: [] as { power: number; count: number }[],
+		grid: [] as {
+			a: number;
+			cells: { b: number; count: number; within: boolean; sets: string[] }[];
+		}[],
+		// The typeset equation for the picked powers and the selected shape.
+		readout: '',
+		columns: [] as number[],
+		rows: [] as (Row & {
+			path: string | null;
+			resources: { id: number; number: number; title: string; role: 'tool' | 'source' }[];
+		})[],
+		total: 0,
+		page,
+		pageSize: PAGE_SIZE
+	};
+	if (!db) return empty;
+	const cached = createQueryCache(platform, url.origin);
+
+	// The bar of powers, and the numbers of terms the categories of the largest
+	// picked power have: the grid needs no other power's categories.
+	const powers = await cached('powers', () => loadPowers(db));
+	const top = picked.length ? Math.max(...picked) : null;
+	const edges = categoryEdges(
+		top
+			? (
+					await cached(`equality-shapes/${top}`, () =>
+						db
+							.prepare(
+								`SELECT exponent, left_count, right_count FROM categories
+								 WHERE exponent = ? AND format = 'equality'
+								   AND id = exponent || '-' || left_count || '-' || right_count`
+							)
+							.bind(top)
+							.all<{ exponent: number; left_count: number; right_count: number }>()
+					)
+				).results
+			: []
+	);
+
+	// Every multigrade, grouped: a few hundred groups instead of thousands of
+	// rows. Read from the rows of "any power" in the index (migration 0081),
+	// which hold everything the grouping needs.
+	const grouped = (
+		await cached('multigrade-groups', () =>
+			db
+				.prepare(
+					`SELECT exponent AS top, left_count AS a, right_count AS b, powers AS also,
+					        COUNT(*) AS count
+					 FROM multigrade_powers WHERE power = 0
+					 GROUP BY exponent, left_count, right_count, powers`
+				)
+				.all<{ top: number; a: number; b: number; also: string; count: number }>()
+		)
+	).results;
+	const groups: Group[] = grouped.map(({ top, a, b, also, count }) => ({
+		top,
+		a,
+		b,
+		count,
+		powers: [...new Set([...parseAlso(also).map((entry) => entry.exponent), top])]
+	}));
+
+	const holds = (group: Group, wanted: number[]) =>
+		wanted.every((power) => group.powers.includes(power));
+	const matching = groups.filter((group) => holds(group, picked));
+	const sum = (list: Group[]) => list.reduce((total, group) => total + group.count, 0);
+	// How many solutions are left when a power is added to the ones picked.
+	const counts = Array.from({ length: MAX_POWER }, (_, index) => ({
+		power: index + 1,
+		count: sum(matching.filter((group) => group.powers.includes(index + 1)))
+	}));
+
+	// The grid of numbers of terms, once two powers are picked: the shapes the
+	// picked powers allow, and beyond them the shapes of solutions that hold for
+	// further powers as well (which allow more terms).
+	type Cell = { b: number; count: number; within: boolean; sets: string[] };
+	const perShape = new Map<string, { count: number; sets: Set<string> }>();
+	for (const group of matching) {
+		const key = `${group.a},${group.b}`;
+		const entry = perShape.get(key) ?? { count: 0, sets: new Set<string>() };
+		entry.count += group.count;
+		entry.sets.add([...group.powers].sort((left, right) => left - right).join(', '));
+		perShape.set(key, entry);
+	}
+	const cellsOf = new Map<number, Map<number, Cell>>();
+	const put = (a: number, b: number, within: boolean) => {
+		const found = perShape.get(`${a},${b}`);
+		const row = cellsOf.get(a) ?? new Map<number, Cell>();
+		row.set(b, { b, count: found?.count ?? 0, within, sets: [...(found?.sets ?? [])].sort() });
+		cellsOf.set(a, row);
+	};
+	if (picked.length >= 2) {
+		for (const [a, [from, to]] of gridRows(edges, picked)) {
+			for (let b = from; b <= to; b += 1) put(a, b, true);
+		}
+		for (const key of perShape.keys()) {
+			const [a, b] = key.split(',').map(Number);
+			if (!cellsOf.get(a)?.has(b)) put(a, b, false);
+		}
+	}
+	const drawnRows = [...cellsOf.keys()];
+	const grid = drawnRows.length
+		? Array.from({ length: Math.max(...drawnRows) - Math.min(...drawnRows) + 1 }, (_, index) => {
+				const a = Math.min(...drawnRows) + index;
+				return {
+					a,
+					cells: [...(cellsOf.get(a)?.values() ?? [])].sort((left, right) => left.b - right.b)
+				};
+			})
+		: [];
+	const allColumns = grid.flatMap((row) => row.cells.map((cell) => cell.b));
+	const columns = allColumns.length
+		? Array.from(
+				{ length: Math.max(...allColumns) - Math.min(...allColumns) + 1 },
+				(_, index) => Math.min(...allColumns) + index
+			)
+		: [];
+	const shape: [number, number] | null =
+		shapeMatch && perShape.has(`${Number(shapeMatch[1])},${Number(shapeMatch[2])}`)
+			? [Number(shapeMatch[1]), Number(shapeMatch[2])]
+			: null;
+	const listed = shape
+		? matching.filter((group) => group.a === shape[0] && group.b === shape[1])
+		: matching;
+	const total = sum(listed);
+
+	// The rows of this page, smallest first. The index (migration 0081) has one
+	// row per multigrade and power, in order of size, so the page is read from
+	// the rows of one power, the picked one with the fewest solutions, and the
+	// other picked powers are checked on those rows. The picked powers and the
+	// shape are whole numbers checked above, so they are written into the statement.
+	const holding = (power: number) => sum(groups.filter((group) => group.powers.includes(power)));
+	const lead = picked.length
+		? picked.reduce((best, power) => (holding(power) < holding(best) ? power : best))
+		: 0;
+	const conditions = [
+		...picked
+			.filter((power) => power !== lead)
+			.map((power) => `(powers LIKE '%,${power},%' OR powers LIKE '%,${power}s,%')`),
+		...(shape ? [`left_count = ${shape[0]}`, `right_count = ${shape[1]}`] : [])
+	];
+	const rows = await cached(
+		`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
+		async () => {
+			const listed = (
+				await db
+					.prepare(
+						`SELECT id, source FROM multigrade_powers
+						 WHERE power = ${lead} ${conditions.map((condition) => `AND ${condition}`).join(' ')}
+						 ORDER BY max_term ASC, discovered_at ASC, id ASC
+						 LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
+					)
+					.all<{ id: string; source: 's' | 'm' }>()
+			).results;
+			// The rows themselves, by id, from the store each one lives in.
+			const details = new Map<string, Row>();
+			const fetch = async (source: 's' | 'm', statement: (marks: string) => string) => {
+				const ids = listed.filter((row) => row.source === source).map((row) => row.id);
+				for (let start = 0; start < ids.length; start += 90) {
+					const chunk = ids.slice(start, start + 90);
+					const found = await db
+						.prepare(statement(chunk.map(() => '?').join(', ')))
+						.bind(...chunk)
+						.all<Row>();
+					for (const row of found.results) details.set(row.id, row);
+				}
+			};
+			await fetch(
+				's',
+				(marks) =>
+					`SELECT s.id, s.category_id, c.exponent, c.left_count, c.right_count,
+					        s.left_terms, s.right_terms, s.also_exponents AS also,
+					        u.name AS username, s.discovered_at AS created_at, s.date_note,
+					        s.tool_text, NULL AS signed_terms
+					 FROM submissions s
+					 JOIN categories c ON c.id = s.category_id
+					 JOIN contributors u ON u.id = s.contributor_id
+					 WHERE s.id IN (${marks})`
+			);
+			await fetch(
+				'm',
+				(marks) =>
+					`SELECT m.id, NULL AS category_id, m.exponent, m.left_count, m.right_count,
+					        m.left_terms, m.right_terms, m.exponents AS also,
+					        u.name AS username, m.discovered_at AS created_at, m.date_note,
+					        m.tool_text, m.signed_terms
+					 FROM multigrades m
+					 JOIN contributors u ON u.id = m.contributor_id
+					 WHERE m.id IN (${marks})`
+			);
+			return listed.flatMap((row) => details.get(row.id) ?? []);
+		}
+	);
+
+	// The references of the rows that come from the multigrade table, numbered
+	// as on the References page: by their place in the list of all references.
+	type RowReference = { id: number; number: number; title: string; role: 'tool' | 'source' };
+	const ownIds = rows.filter((row) => row.category_id === null).map((row) => row.id);
+	const resources = new Map<string, RowReference[]>();
+	if (ownIds.length) {
+		const all = await cached('reference-ids', () =>
+			db.prepare('SELECT id FROM resources ORDER BY id ASC').all<{ id: number }>()
+		);
+		const numbers = new Map(all.results.map((reference, index) => [reference.id, index + 1]));
+		for (let start = 0; start < ownIds.length; start += 90) {
+			const chunk = ownIds.slice(start, start + 90);
+			const linked = await db
+				.prepare(
+					`SELECT x.multigrade_id AS row_id, r.id, r.title, x.role
+					 FROM multigrade_resources x JOIN resources r ON r.id = x.resource_id
+					 WHERE x.multigrade_id IN (${chunk.map(() => '?').join(', ')})
+					 ORDER BY CASE x.role WHEN 'tool' THEN 0 ELSE 1 END, x.rowid DESC`
+				)
+				.bind(...chunk)
+				.all<{ row_id: string; id: number; title: string; role: 'tool' | 'source' }>();
+			for (const { row_id, id, title, role } of linked.results) {
+				resources.set(row_id, [
+					...(resources.get(row_id) ?? []),
+					{ id, number: numbers.get(id) ?? id, title, role }
+				]);
+			}
+		}
+	}
+
+	return {
+		...empty,
+		shape,
+		powers,
+		counts,
+		grid,
+		readout:
+			picked.length >= 2
+				? katex.renderToString(multigradeEquationTex(shape, [picked.join(',')]))
+				: '',
+		columns,
+		rows: rows.map((row) => ({
+			...row,
+			path: row.category_id ? `${powerPath(row.exponent)}${row.category_id}/` : null,
+			resources: resources.get(row.id) ?? []
+		})),
+		total
+	};
+};

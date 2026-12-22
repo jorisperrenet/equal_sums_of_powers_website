@@ -36,18 +36,6 @@ function execute(query) {
 	return JSON.parse(execution.stdout).flatMap((batch) => batch.results ?? []);
 }
 
-const rows = execute(`SELECT s.id, s.left_terms, s.right_terms, s.max_term, s.discovered_at,
- c.id AS category_id, c.exponent, c.left_count, c.right_count, c.format,
- contributor.id AS contributor_id
- FROM submissions s
- LEFT JOIN categories c ON c.id = s.category_id
- LEFT JOIN contributors contributor ON contributor.id = s.contributor_id
- ORDER BY s.id`);
-const categories = execute(`SELECT id, format, submission_count FROM categories ORDER BY id`);
-const coverage = execute(
-	`SELECT category_id, n, solution_count FROM target_coverage ORDER BY category_id, n`
-);
-const claimCount = execute(`SELECT COUNT(*) AS count FROM search_claims`)[0]?.count ?? 0;
 // Derived data from migration 0025, checked only once that migration is applied.
 const hasMigration0025 =
 	execute(
@@ -58,26 +46,52 @@ const hasMigration0030 =
 	execute(
 		`SELECT COUNT(*) AS count FROM pragma_table_info('submissions') WHERE name = 'family_k'`
 	)[0]?.count > 0;
-const familyKs = hasMigration0030
-	? new Map(execute(`SELECT id, family_k FROM submissions`).map((row) => [row.id, row.family_k]))
-	: new Map();
 // The also_exponents column of the multigrade migration.
 const hasAlsoExponents =
 	execute(
 		`SELECT COUNT(*) AS count FROM pragma_table_info('submissions') WHERE name = 'also_exponents'`
 	)[0]?.count > 0;
-const storedAlso = hasAlsoExponents
-	? new Map(
-			execute(`SELECT id, also_exponents FROM submissions WHERE also_exponents IS NOT NULL`).map(
-				(row) => [row.id, row.also_exponents]
-			)
-		)
-	: new Map();
-const identityKeys = hasMigration0025
-	? new Map(
-			execute(`SELECT id, identity_key FROM submissions`).map((row) => [row.id, row.identity_key])
-		)
-	: new Map();
+const categories = execute(
+	`SELECT id, exponent, left_count, right_count, format, submission_count FROM categories ORDER BY id`
+);
+// The submissions are read once, without joins: against production every row
+// read counts towards the daily limit, and this table is nearly all of the
+// database. The category and the contributor of a row are looked up in the two
+// small tables read beside it.
+const categoryById = new Map(categories.map((category) => [category.id, category]));
+const contributorIds = new Set(execute(`SELECT id FROM contributors`).map((row) => row.id));
+const stored = execute(`SELECT id, category_id, contributor_id, left_terms, right_terms, max_term,
+ discovered_at${hasMigration0030 ? ', family_k' : ''}${hasAlsoExponents ? ', also_exponents' : ''}${hasMigration0025 ? ', identity_key' : ''}
+ FROM submissions ORDER BY id`);
+const rows = stored.map((row) => {
+	const category = categoryById.get(row.category_id);
+	return {
+		id: row.id,
+		left_terms: row.left_terms,
+		right_terms: row.right_terms,
+		max_term: row.max_term,
+		discovered_at: row.discovered_at,
+		category_id: category?.id ?? null,
+		exponent: category?.exponent ?? null,
+		left_count: category?.left_count ?? null,
+		right_count: category?.right_count ?? null,
+		format: category?.format ?? null,
+		contributor_id: contributorIds.has(row.contributor_id) ? row.contributor_id : null
+	};
+});
+const coverage = execute(
+	`SELECT category_id, n, solution_count FROM target_coverage ORDER BY category_id, n`
+);
+const claimCount = execute(`SELECT COUNT(*) AS count FROM search_claims`)[0]?.count ?? 0;
+const familyKs = new Map(hasMigration0030 ? stored.map((row) => [row.id, row.family_k]) : []);
+const storedAlso = new Map(
+	hasAlsoExponents
+		? stored.filter((row) => row.also_exponents !== null).map((row) => [row.id, row.also_exponents])
+		: []
+);
+const identityKeys = new Map(
+	hasMigration0025 ? stored.map((row) => [row.id, row.identity_key]) : []
+);
 const resourceCounts = hasMigration0025
 	? execute(`SELECT r.id, sc.submission_count,
 		 (SELECT COUNT(DISTINCT submission_id) FROM submission_resources sr WHERE sr.resource_id = r.id) AS expected

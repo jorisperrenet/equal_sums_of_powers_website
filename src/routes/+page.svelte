@@ -9,11 +9,14 @@
 	import 'katex/dist/katex.min.css';
 	import { referenceTitleParts } from '$lib/reference-title';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
+	import PowerStrip from '$lib/components/PowerStrip.svelte';
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
 	import { stickyHeader } from '$lib/sticky-header';
 	import { AUTO_CATEGORY } from '$lib/auto-category';
-	import { formatAlso, parseAlso, signedForm } from '$lib/multigrade';
+	import { formatAlso, parseAlso, signedNote } from '$lib/multigrade';
+	import { paginationPages } from '$lib/pagination';
+	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { parseStoredTerms } from '$lib/terms';
 	import { categoryEquationHtml, categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 
@@ -324,24 +327,6 @@
 		};
 	}
 
-	// The width of the selector's row labels, in pixels (--matrix-side in
-	// layout.css), and the largest size of one of its cells.
-	const MATRIX_SIDE = 30;
-	// A grid of a few columns gets large cells, a wide one smaller ones.
-	const matrixCell = (columns: number) => Math.max(26, Math.min(36, 44 - 2 * columns));
-
-	// 1,234 as "1.2k", so that a count fits its cell.
-	function shortCount(count: number) {
-		return count < 1000
-			? String(count)
-			: `${(count / 1000).toFixed(count < 10000 ? 1 : 0).replace(/\.0$/, '')}k`;
-	}
-
-	// Darker with more solutions, in four steps.
-	function tint(count: number) {
-		return count < 10 ? 't1' : count < 100 ? 't2' : count < 1000 ? 't3' : 't4';
-	}
-
 	function shortNotation(category: Category) {
 		const condition = categoryCondition(category.id);
 		return category.format === 'target'
@@ -431,44 +416,12 @@
 
 	// "-405 + 140 + 307 = -372 + 43 + 371": the signs under which the j-th powers agree.
 	// Worked out in the browser only, so that serving the page costs nothing extra.
-	function signedNote(leftTerms: string, rightTerms: string, exponent: number) {
-		const form = signedForm(parseStoredTerms(leftTerms), parseStoredTerms(rightTerms), exponent);
-		if (!form) return '';
-		const side = (terms: bigint[]) =>
-			terms
-				.map((term, index) => {
-					const base = `${term < 0n ? -term : term}${exponent > 1 ? `^${exponent}` : ''}`;
-					return index === 0
-						? `${term < 0n ? '−' : ''}${base}`
-						: `${term < 0n ? '−' : '+'} ${base}`;
-				})
-				.join(' ');
-		return `With these signs: ${side(form.left)} = ${side(form.right)}`;
+	function signedNoteOf(leftTerms: string, rightTerms: string, exponent: number) {
+		return signedNote(parseStoredTerms(leftTerms), parseStoredTerms(rightTerms), exponent);
 	}
 
 	function resultPageHref(page: number) {
 		return categoryHref({ page });
-	}
-
-	function paginationPages(current: number, total: number): Array<number | null> {
-		if (total <= 9) return Array.from({ length: total }, (_, index) => index + 1);
-		const pages = new Set([1, total, current - 2, current - 1, current, current + 1, current + 2]);
-		const visible = [...pages].filter((page) => page >= 1 && page <= total).sort((a, b) => a - b);
-		const result: Array<number | null> = [];
-		for (const page of visible) {
-			if (result.length && page - (result.at(-1) as number) > 1) result.push(null);
-			result.push(page);
-		}
-		return result;
-	}
-
-	function ordinal(value: number) {
-		const remainder = value % 100;
-		if (remainder >= 11 && remainder <= 13) return `${value}th`;
-		if (value % 10 === 1) return `${value}st`;
-		if (value % 10 === 2) return `${value}nd`;
-		if (value % 10 === 3) return `${value}rd`;
-		return `${value}th`;
 	}
 
 	function referenceNumber(id: number) {
@@ -632,44 +585,10 @@
 			>
 		{/snippet}
 
-		<nav class="border-t border-[#ddd] bg-[#ecece8]" aria-label="Power groups">
-			<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-				<span class="text-[13px] text-[#555]">Power</span>
-				<!-- The tabs wrap onto a second row when the bar is too narrow for all of
-				     them; each carries its own border, overlapping its neighbours' by a pixel. -->
-				<div class="flex flex-wrap pt-px pl-px text-sm">
-					{#each data.powers as group (group.exponent)}
-						{@const current = !data.showRecent && group.exponent === selectedCategory?.exponent}
-						<a
-							href={group.path}
-							aria-current={current ? 'page' : undefined}
-							aria-label={`${ordinal(group.exponent)} powers`}
-							title={group.total
-								? `${ordinal(group.exponent)} powers: ${group.total.toLocaleString('en-US')} verified results`
-								: `${ordinal(group.exponent)} powers: no results yet. Find the first one.`}
-							class={[
-								'-mt-px -ml-px min-w-9 border border-[#999] px-2.5 py-1 text-center',
-								current
-									? 'bg-[#e5e5e0] font-bold text-[#202020]'
-									: group.total
-										? 'bg-white text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
-										: 'bg-[#fdf8ea] text-[#8a6508] hover:bg-[#f8efd3] hover:underline'
-							]}>{group.exponent}</a
-						>
-					{/each}
-				</div>
-				<a
-					href={resolve('/')}
-					aria-current={data.showRecent ? 'page' : undefined}
-					class={[
-						'ml-auto text-sm whitespace-nowrap',
-						data.showRecent ? 'font-bold text-[#202020]' : 'text-[#0645ad] hover:underline'
-					]}
-				>
-					Recent results
-				</a>
-			</div>
-		</nav>
+		<PowerStrip
+			powers={data.powers}
+			current={data.showRecent ? 'recent' : (selectedCategory?.exponent ?? null)}
+		/>
 		{#if !data.showRecent && selectedExponentGroup}
 			{@const matrix = selectedExponentGroup.matrix}
 			{@const shown = hoveredCategory ?? selectedCategory}
@@ -1336,7 +1255,7 @@
 															role="button"
 															tabindex="0"
 															data-note={browser
-																? signedNote(
+																? signedNoteOf(
 																		submission.left_terms,
 																		submission.right_terms,
 																		also.exponent

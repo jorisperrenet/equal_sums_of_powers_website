@@ -1,6 +1,7 @@
 import { version as buildVersion } from '$app/environment';
 import type { RequestEvent } from '@sveltejs/kit';
 import { TOKEN_COOKIE } from '$lib/server/research';
+import { powerOfRequest } from '$lib/server/power-version';
 
 // Finished pages are kept in the Cloudflare Cache API, so that a page is built
 // once per version of the data instead of on every visit. Building a page is
@@ -8,33 +9,46 @@ import { TOKEN_COOKIE } from '$lib/server/research';
 // a long research page over a hundred, against a limit of 10 ms per request on
 // the free plan.
 //
-// The key carries the build version, site_version (the archive, migration 0027)
-// and research_version (the research pages, migration 0055). Every change to
-// what a page shows raises one of the two, so a cached page is never stale;
-// pages of older versions are simply never asked for again and age out.
+// The key carries the build version, a version of the data and research_version
+// (the research pages, migration 0055). The data version is that of the page's
+// power for a category page (migration 0082) and site_version (migration 0027)
+// for every other page. Every change to what a page shows raises the version it
+// is kept under, so a cached page is never stale; pages of older versions are
+// simply never asked for again and age out.
 //
-// Only what every visitor sees alike is cached: GET requests for pages, without
-// the cookie of a signed-in editor. Form results, redirects, errors, the CSV
-// export and other endpoints go the normal way. Without the Cache API (the dev
+// Only what every visitor sees alike is cached: GET requests for pages, the
+// sitemap and the CSV export, without the cookie of a signed-in editor. Form
+// results, redirects, errors and other endpoints go the normal way. Without the Cache API (the dev
 // server, *.workers.dev) or before migration 0055 nothing is cached.
 
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 // Endpoints that set their own caching, and form actions (?/name).
 const NOT_A_PAGE = /\.(csv|xml|txt|md|png|svg|ico|js|css|json)$|\/files\/|\/__/;
+// Two endpoints are cached like pages: both are built from the database and
+// asked for often by crawlers, and both change only with the data.
+const CACHED_FILES = new Set(['/sitemap.xml', '/export.csv']);
+const CACHED_TYPES = /^(text\/html|application\/xml|text\/xml|text\/csv)/;
 
+// The version a page is kept under: that of its power for a category page or a
+// category's export (migration 0082), and site_version for every other page.
 async function versions(event: RequestEvent) {
 	const db = event.platform?.env.DB;
 	if (!db) return null;
+	const power = powerOfRequest(event.url);
 	try {
 		const row = await db
 			.prepare(
-				`SELECT (SELECT version FROM site_version WHERE id = 1) AS site,
+				`SELECT ${power ? '(SELECT version FROM power_versions WHERE exponent = ?)' : '(SELECT version FROM site_version WHERE id = 1)'} AS site,
 				        (SELECT version FROM research_version WHERE id = 1) AS research`
 			)
+			.bind(...(power ? [power] : []))
 			.first<{ site: number | null; research: number | null }>();
-		return row && row.site !== null && row.research !== null ? row : null;
+		return row && row.site !== null && row.research !== null
+			? { site: `${power ? `power-${power}-` : ''}${row.site}`, research: row.research }
+			: null;
 	} catch {
-		// research_version does not exist before migration 0055.
+		// research_version does not exist before migration 0055, power_versions
+		// not before migration 0082.
 		return null;
 	}
 }
@@ -52,7 +66,7 @@ export async function cachedPage(
 		// hands that request over with the address of the page itself, so without
 		// this line it would be answered with the cached HTML of the page.
 		event.isDataRequest ||
-		NOT_A_PAGE.test(url.pathname) ||
+		(NOT_A_PAGE.test(url.pathname) && !CACHED_FILES.has(url.pathname)) ||
 		[...url.searchParams.keys()].some((name) => name.startsWith('/')) ||
 		(request.headers.get('cookie') ?? '').includes(`${TOKEN_COOKIE}=`)
 	) {
@@ -78,7 +92,7 @@ export async function cachedPage(
 	const response = await build();
 	if (
 		response.status !== 200 ||
-		!(response.headers.get('content-type') ?? '').startsWith('text/html') ||
+		!CACHED_TYPES.test(response.headers.get('content-type') ?? '') ||
 		response.headers.has('set-cookie')
 	) {
 		return response;

@@ -30,3 +30,6 @@ backup-*.sql
 
 # Private editor access token (never commit)
 .editor-token
+
+# Local settings for wrangler dev
+.dev.vars

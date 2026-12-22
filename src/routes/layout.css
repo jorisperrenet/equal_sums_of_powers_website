@@ -225,3 +225,18 @@ body {
 	text-indent: 0;
 	white-space: nowrap;
 }
+
+/* The Multigrade page draws its grid of numbers of terms as a category matrix.
+   An allowed shape without a solution is a plain yellow cell, and a shape that
+   the picked powers alone do not allow has a dashed border. */
+.category-matrix .empty {
+	display: block;
+	height: calc(var(--cell) - 1px);
+	background: #fbefc4;
+}
+.category-matrix td.beyond {
+	border: 1px dashed #999;
+}
+.category-matrix td.beyond a {
+	color: #555;
+}

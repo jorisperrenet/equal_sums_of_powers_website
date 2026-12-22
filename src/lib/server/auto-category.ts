@@ -48,7 +48,7 @@ function otherForms({ category, verified }: CategoryMatch): string[] {
 // The numbers of terms on each side and the exponents written in an equation,
 // read without verifying anything. It rules out nearly every category before
 // the exact check, which would otherwise run (and fail) once per category.
-function shapeOf(text: string) {
+export function shapeOf(text: string) {
 	const sides = text
 		.replace(/^\s*\([^)]*\)/, '')
 		.replaceAll('−', '-')
