@@ -705,6 +705,17 @@ export const actions: Actions = {
 				equationInput
 			});
 		}
+		// A link typed into the name field would be shown as plain text, not as the tool.
+		if (/^(https?:\/\/|www\.)/i.test(resultToolName)) {
+			return fail(400, {
+				kind: 'identity' as const,
+				message:
+					'The tool name is a link. Give the tool a name there and put the link in “Tool link”.',
+				categoryId,
+				username,
+				equationInput
+			});
+		}
 		if (resultToolUrl.length > 300) {
 			return fail(400, {
 				kind: 'identity' as const,
