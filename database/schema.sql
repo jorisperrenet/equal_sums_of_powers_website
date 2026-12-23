@@ -1,12 +1,12 @@
 -- The database after every migration. Written by scripts/describe-database.mjs;
 -- do not edit. The migrations in migrations/ are the source of truth.
--- Migrations: 0001 to 0096.
+-- Migrations: 0001 to 0001.
 
 -- ======================================================================
 -- categories
 -- ======================================================================
 
--- migration 0072
+-- migration 0001
 CREATE TABLE categories (
   id TEXT PRIMARY KEY,
   exponent INTEGER NOT NULL CHECK (exponent BETWEEN 2 AND 20),
@@ -18,10 +18,10 @@ CREATE TABLE categories (
   note TEXT CHECK (note IS NULL OR length(note) <= 600)
 );
 
--- migration 0082
+-- migration 0001
 CREATE INDEX categories_by_exponent ON categories(exponent);
 
--- migration 0092
+-- migration 0001
 CREATE INDEX categories_top_of_power
   ON categories(exponent, submission_count DESC, left_count + right_count, left_count, id)
   WHERE submission_count > 0;
@@ -51,7 +51,7 @@ CREATE TABLE contributors (
 -- deferred_bookkeeping
 -- ======================================================================
 
--- migration 0088
+-- migration 0001
 CREATE TABLE deferred_bookkeeping (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1))
@@ -61,7 +61,7 @@ CREATE TABLE deferred_bookkeeping (
 -- editors
 -- ======================================================================
 
--- migration 0043
+-- migration 0001
 CREATE TABLE editors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 2 AND 80),
@@ -76,7 +76,7 @@ CREATE TABLE editors (
 -- multigrade_groups
 -- ======================================================================
 
--- migration 0088
+-- migration 0001
 CREATE TABLE multigrade_groups (
   exponent INTEGER NOT NULL,
   left_count INTEGER NOT NULL,
@@ -90,7 +90,7 @@ CREATE TABLE multigrade_groups (
 -- multigrade_powers
 -- ======================================================================
 
--- migration 0081
+-- migration 0001
 CREATE TABLE multigrade_powers (
   power INTEGER NOT NULL,
   max_term NOT NULL,
@@ -108,7 +108,7 @@ CREATE TABLE multigrade_powers (
 -- multigrade_resources
 -- ======================================================================
 
--- migration 0080
+-- migration 0001
 CREATE TABLE multigrade_resources (
   multigrade_id TEXT NOT NULL REFERENCES multigrades(id) ON DELETE CASCADE,
   resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
@@ -120,7 +120,7 @@ CREATE TABLE multigrade_resources (
 -- multigrades
 -- ======================================================================
 
--- migration 0080
+-- migration 0001
 CREATE TABLE multigrades (
   id TEXT PRIMARY KEY,
   exponent INTEGER NOT NULL CHECK (exponent BETWEEN 2 AND 20),
@@ -140,14 +140,14 @@ CREATE TABLE multigrades (
   UNIQUE (left_terms, right_terms)
 );
 
--- migration 0080
+-- migration 0001
 CREATE INDEX multigrades_by_size ON multigrades(max_term, discovered_at, id);
 
 -- ======================================================================
 -- page_versions
 -- ======================================================================
 
--- migration 0087
+-- migration 0001
 CREATE TABLE page_versions (
   name TEXT PRIMARY KEY,
   version INTEGER NOT NULL DEFAULT 1
@@ -157,7 +157,7 @@ CREATE TABLE page_versions (
 -- parameterization_shapes
 -- ======================================================================
 
--- migration 0089
+-- migration 0001
 CREATE TABLE parameterization_shapes (
   post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   powers TEXT NOT NULL CHECK (length(powers) <= 120 AND powers LIKE ',%,'),
@@ -172,7 +172,7 @@ CREATE TABLE parameterization_shapes (
   PRIMARY KEY (post_id, powers, left_count, right_count)
 ) WITHOUT ROWID;
 
--- migration 0089
+-- migration 0001
 CREATE INDEX parameterization_shapes_by_counts
   ON parameterization_shapes(left_count, right_count, powers, post_id);
 
@@ -180,21 +180,21 @@ CREATE INDEX parameterization_shapes_by_counts
 -- post_categories
 -- ======================================================================
 
--- migration 0043
+-- migration 0001
 CREATE TABLE post_categories (
   post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
   PRIMARY KEY (post_id, category_id)
 );
 
--- migration 0043
+-- migration 0001
 CREATE INDEX post_categories_by_category ON post_categories(category_id);
 
 -- ======================================================================
 -- post_files
 -- ======================================================================
 
--- migration 0043
+-- migration 0001
 CREATE TABLE post_files (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -206,14 +206,14 @@ CREATE TABLE post_files (
   removed_at TEXT
 );
 
--- migration 0043
+-- migration 0001
 CREATE INDEX post_files_by_post ON post_files(post_id);
 
 -- ======================================================================
 -- post_parameterizations
 -- ======================================================================
 
--- migration 0089
+-- migration 0001
 CREATE TABLE post_parameterizations (
   post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
   grade TEXT NOT NULL CHECK (grade IN ('family', 'elliptic'))
@@ -223,7 +223,7 @@ CREATE TABLE post_parameterizations (
 -- post_renderings
 -- ======================================================================
 
--- migration 0051
+-- migration 0001
 CREATE TABLE post_renderings (
 	revision_id INTEGER NOT NULL REFERENCES post_revisions(id),
 	part TEXT NOT NULL CHECK (part IN ('html', 'sources', 'further', 'meta')),
@@ -237,7 +237,7 @@ CREATE TABLE post_renderings (
 -- post_revisions
 -- ======================================================================
 
--- migration 0043
+-- migration 0001
 CREATE TABLE post_revisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -251,14 +251,14 @@ CREATE TABLE post_revisions (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 , title_html TEXT, excerpt_html TEXT, render_version INTEGER);
 
--- migration 0043
+-- migration 0001
 CREATE INDEX post_revisions_by_post ON post_revisions(post_id, id DESC);
 
 -- ======================================================================
 -- posts
 -- ======================================================================
 
--- migration 0043
+-- migration 0001
 CREATE TABLE posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT NOT NULL UNIQUE CHECK (length(slug) BETWEEN 3 AND 80 AND slug NOT GLOB '*[^a-z0-9-]*'),
@@ -271,14 +271,14 @@ CREATE TABLE posts (
   published_at TEXT
 );
 
--- migration 0043
+-- migration 0001
 CREATE INDEX posts_by_kind_state ON posts(kind, state, published_at DESC);
 
 -- ======================================================================
 -- power_versions
 -- ======================================================================
 
--- migration 0082
+-- migration 0001
 CREATE TABLE power_versions (
   exponent INTEGER PRIMARY KEY,
   version INTEGER NOT NULL DEFAULT 1,
@@ -289,7 +289,7 @@ CREATE TABLE power_versions (
 -- research_version
 -- ======================================================================
 
--- migration 0055
+-- migration 0001
 CREATE TABLE research_version (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   version INTEGER NOT NULL
@@ -299,7 +299,7 @@ CREATE TABLE research_version (
 -- resource_submission_counts
 -- ======================================================================
 
--- migration 0025
+-- migration 0001
 CREATE TABLE resource_submission_counts (
   resource_id INTEGER PRIMARY KEY REFERENCES resources(id) ON DELETE CASCADE,
   submission_count INTEGER NOT NULL
@@ -361,7 +361,7 @@ CREATE INDEX search_claims_category_range ON search_claims(
 -- site_version
 -- ======================================================================
 
--- migration 0027
+-- migration 0001
 CREATE TABLE site_version (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   version INTEGER NOT NULL
@@ -399,7 +399,7 @@ CREATE TABLE submissions (
   UNIQUE(category_id, left_terms, right_terms)
 );
 
--- migration 0081
+-- migration 0001
 CREATE INDEX submissions_also_by_category
   ON submissions(category_id, also_exponents)
   WHERE also_exponents IS NOT NULL;
@@ -407,34 +407,34 @@ CREATE INDEX submissions_also_by_category
 -- migration 0001
 CREATE INDEX submissions_by_category_date ON submissions(category_id, discovered_at DESC);
 
--- migration 0023
+-- migration 0001
 CREATE INDEX submissions_by_category_date_id
   ON submissions(category_id, discovered_at DESC, id DESC);
 
--- migration 0025
+-- migration 0001
 CREATE INDEX submissions_by_category_identity ON submissions(category_id, identity_key);
 
--- migration 0023
+-- migration 0001
 CREATE INDEX submissions_by_category_max_term
   ON submissions(category_id, max_term, discovered_at, id);
 
--- migration 0023
+-- migration 0001
 CREATE INDEX submissions_by_category_target
   ON submissions(category_id, CAST(json_extract(right_terms, '$[0]') AS INTEGER), discovered_at, id);
 
--- migration 0056
+-- migration 0001
 CREATE INDEX submissions_by_category_target_size
   ON submissions(category_id, CAST(json_extract(right_terms, '$[0]') AS INTEGER), max_term, discovered_at, id);
 
--- migration 0023
+-- migration 0001
 CREATE INDEX submissions_by_date
   ON submissions(discovered_at DESC, id DESC);
 
--- migration 0030
+-- migration 0001
 CREATE INDEX submissions_family_by_date
   ON submissions(category_id, discovered_at, id) WHERE family_k IS NOT NULL;
 
--- migration 0030
+-- migration 0001
 CREATE INDEX submissions_family_by_max_term
   ON submissions(category_id, max_term, discovered_at, id) WHERE family_k IS NOT NULL;
 
@@ -442,7 +442,7 @@ CREATE INDEX submissions_family_by_max_term
 -- target_coverage
 -- ======================================================================
 
--- migration 0023
+-- migration 0001
 CREATE TABLE target_coverage (
   category_id TEXT NOT NULL REFERENCES categories(id),
   n INTEGER NOT NULL,
@@ -509,35 +509,35 @@ JOIN categories c ON c.id = s.category_id;
 -- triggers on categories
 -- ======================================================================
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_categories_after_count
 AFTER UPDATE OF submission_count ON categories
 WHEN (OLD.submission_count = 0) <> (NEW.submission_count = 0)
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'categories'; END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_categories_after_delete
 AFTER DELETE ON categories
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'categories'; END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_categories_after_insert
 AFTER INSERT ON categories
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'categories'; END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_categories_after_update
 AFTER UPDATE OF id, exponent, left_count, right_count, format, notation ON categories
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'categories'; END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_categories_delete
 AFTER DELETE ON categories
 BEGIN
   UPDATE power_versions SET version = version + 1 WHERE exponent = OLD.exponent;
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_categories_insert
 AFTER INSERT ON categories
 BEGIN
@@ -545,26 +545,26 @@ BEGIN
   UPDATE power_versions SET version = version + 1;
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_categories_update
 AFTER UPDATE OF id, exponent, left_count, right_count, format, notation, note ON categories
 BEGIN
   UPDATE power_versions SET version = version + 1 WHERE exponent IN (OLD.exponent, NEW.exponent);
 END;
 
--- migration 0072
+-- migration 0001
 CREATE TRIGGER site_version_after_categories_delete AFTER DELETE ON categories
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0072
+-- migration 0001
 CREATE TRIGGER site_version_after_categories_insert AFTER INSERT ON categories
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0072
+-- migration 0001
 CREATE TRIGGER site_version_after_categories_note AFTER UPDATE OF note ON categories
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0072
+-- migration 0001
 CREATE TRIGGER site_version_after_categories_update AFTER UPDATE OF id, exponent, left_count, right_count, format, notation ON categories
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -572,7 +572,7 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on category_resources
 -- ======================================================================
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_category_resources_delete
 AFTER DELETE ON category_resources
 BEGIN
@@ -580,7 +580,7 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = OLD.category_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_category_resources_insert
 AFTER INSERT ON category_resources
 BEGIN
@@ -588,7 +588,7 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = NEW.category_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_category_resources_update
 AFTER UPDATE ON category_resources
 BEGIN
@@ -596,15 +596,15 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = NEW.category_id);
 END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_category_resources_delete AFTER DELETE ON category_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_category_resources_insert AFTER INSERT ON category_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_category_resources_update AFTER UPDATE ON category_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -612,27 +612,27 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on contributors
 -- ======================================================================
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_after_contributor_update
 AFTER UPDATE OF name ON contributors
 BEGIN UPDATE page_versions SET version = version + 1; END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_contributors_update
 AFTER UPDATE OF name ON contributors
 BEGIN
   UPDATE power_versions SET version = version + 1;
 END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_contributors_delete AFTER DELETE ON contributors
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_contributors_insert AFTER INSERT ON contributors
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_contributors_update AFTER UPDATE ON contributors
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -640,7 +640,7 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on multigrade_powers
 -- ======================================================================
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_groups_after_index_delete
 AFTER DELETE ON multigrade_powers
 WHEN OLD.power = 0
@@ -653,7 +653,7 @@ BEGIN
     AND right_count = OLD.right_count AND powers = OLD.powers AND count <= 0;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_groups_after_index_insert
 AFTER INSERT ON multigrade_powers
 WHEN NEW.power = 0 AND (SELECT active FROM deferred_bookkeeping) = 0
@@ -663,13 +663,13 @@ BEGIN
   ON CONFLICT (exponent, left_count, right_count, powers) DO UPDATE SET count = count + 1;
 END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_index_delete
 AFTER DELETE ON multigrade_powers
 WHEN OLD.power = 0
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_index_insert
 AFTER INSERT ON multigrade_powers
 WHEN NEW.power = 0 AND (SELECT active FROM deferred_bookkeeping) = 0
@@ -679,17 +679,17 @@ BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; 
 -- triggers on multigrade_resources
 -- ======================================================================
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_reference_delete
 AFTER DELETE ON multigrade_resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_reference_insert
 AFTER INSERT ON multigrade_resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_reference_update
 AFTER UPDATE ON multigrade_resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; END;
@@ -698,7 +698,7 @@ BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; 
 -- triggers on multigrades
 -- ======================================================================
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_powers_after_multigrade_delete
 AFTER DELETE ON multigrades
 BEGIN
@@ -708,7 +708,7 @@ BEGIN
     AND max_term = OLD.max_term AND discovered_at = OLD.discovered_at AND id = OLD.id;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_powers_after_multigrade_insert
 AFTER INSERT ON multigrades
 BEGIN
@@ -721,7 +721,7 @@ BEGIN
   WHERE m.id = NEW.id AND m.max_term IS NOT NULL;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_powers_after_multigrade_update
 AFTER UPDATE OF exponent, left_count, right_count, exponents, discovered_at, max_term ON multigrades
 BEGIN
@@ -738,7 +738,7 @@ BEGIN
   WHERE m.id = NEW.id AND m.max_term IS NOT NULL;
 END;
 
--- migration 0080
+-- migration 0001
 CREATE TRIGGER multigrades_normalize_after_insert
 AFTER INSERT ON multigrades
 WHEN NEW.max_term IS NULL
@@ -759,22 +759,22 @@ BEGIN
   WHERE id = NEW.id;
 END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_multigrade_update
 AFTER UPDATE ON multigrades
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; END;
 
--- migration 0080
+-- migration 0001
 CREATE TRIGGER site_version_after_multigrades_delete AFTER DELETE ON multigrades
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER site_version_after_multigrades_insert
 AFTER INSERT ON multigrades
 WHEN (SELECT active FROM deferred_bookkeeping) = 0
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0080
+-- migration 0001
 CREATE TRIGGER site_version_after_multigrades_update AFTER UPDATE ON multigrades
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -782,15 +782,15 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on parameterization_shapes
 -- ======================================================================
 
--- migration 0091
+-- migration 0001
 CREATE TRIGGER research_version_after_parameterization_shapes_delete AFTER DELETE ON parameterization_shapes
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0091
+-- migration 0001
 CREATE TRIGGER research_version_after_parameterization_shapes_insert AFTER INSERT ON parameterization_shapes
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0091
+-- migration 0001
 CREATE TRIGGER research_version_after_parameterization_shapes_update AFTER UPDATE ON parameterization_shapes
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
@@ -798,15 +798,15 @@ BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on post_categories
 -- ======================================================================
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_categories_delete AFTER DELETE ON post_categories
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_categories_insert AFTER INSERT ON post_categories
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_categories_update AFTER UPDATE ON post_categories
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
@@ -814,15 +814,15 @@ BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on post_files
 -- ======================================================================
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_files_delete AFTER DELETE ON post_files
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_files_insert AFTER INSERT ON post_files
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_files_update AFTER UPDATE ON post_files
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
@@ -830,15 +830,15 @@ BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on post_parameterizations
 -- ======================================================================
 
--- migration 0091
+-- migration 0001
 CREATE TRIGGER research_version_after_post_parameterizations_delete AFTER DELETE ON post_parameterizations
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0091
+-- migration 0001
 CREATE TRIGGER research_version_after_post_parameterizations_insert AFTER INSERT ON post_parameterizations
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0091
+-- migration 0001
 CREATE TRIGGER research_version_after_post_parameterizations_update AFTER UPDATE ON post_parameterizations
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
@@ -846,15 +846,15 @@ BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on post_revisions
 -- ======================================================================
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_revisions_delete AFTER DELETE ON post_revisions
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_revisions_insert AFTER INSERT ON post_revisions
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_post_revisions_update
 AFTER UPDATE OF post_id, author_name, title, body, sources, further, comment, created_at ON post_revisions
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
@@ -863,15 +863,15 @@ BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on posts
 -- ======================================================================
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_posts_delete AFTER DELETE ON posts
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_posts_insert AFTER INSERT ON posts
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0055
+-- migration 0001
 CREATE TRIGGER research_version_after_posts_update AFTER UPDATE ON posts
 BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 
@@ -879,52 +879,52 @@ BEGIN UPDATE research_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on resources
 -- ======================================================================
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_after_resource_delete
 AFTER DELETE ON resources
 BEGIN UPDATE page_versions SET version = version + 1; END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_after_resource_update
 AFTER UPDATE ON resources
 BEGIN UPDATE page_versions SET version = version + 1; END;
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_references_after_insert
 AFTER INSERT ON resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'references'; END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_resources_delete
 AFTER DELETE ON resources
 BEGIN
   UPDATE power_versions SET version = version + 1;
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_resources_update
 AFTER UPDATE ON resources
 BEGIN
   UPDATE power_versions SET version = version + 1;
 END;
 
--- migration 0025
+-- migration 0001
 CREATE TRIGGER resource_submission_counts_after_resource_delete AFTER DELETE ON resources
 BEGIN DELETE FROM resource_submission_counts WHERE resource_id = OLD.id; END;
 
--- migration 0025
+-- migration 0001
 CREATE TRIGGER resource_submission_counts_after_resource_insert AFTER INSERT ON resources
 BEGIN INSERT INTO resource_submission_counts (resource_id, submission_count) VALUES (NEW.id, 0); END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_resources_delete AFTER DELETE ON resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_resources_insert AFTER INSERT ON resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_resources_update AFTER UPDATE ON resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -932,22 +932,22 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on search_claim_resources
 -- ======================================================================
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_search_claims_after_link_delete
 AFTER DELETE ON search_claim_resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'search-claims'; END;
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_search_claims_after_link_insert
 AFTER INSERT ON search_claim_resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'search-claims'; END;
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_search_claims_after_link_update
 AFTER UPDATE ON search_claim_resources
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'search-claims'; END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_search_claim_resources_delete
 AFTER DELETE ON search_claim_resources
 BEGIN
@@ -956,7 +956,7 @@ BEGIN
                     WHERE k.id = OLD.search_claim_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_search_claim_resources_insert
 AFTER INSERT ON search_claim_resources
 BEGIN
@@ -965,15 +965,15 @@ BEGIN
                     WHERE k.id = NEW.search_claim_id);
 END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_search_claim_resources_delete AFTER DELETE ON search_claim_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_search_claim_resources_insert AFTER INSERT ON search_claim_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_search_claim_resources_update AFTER UPDATE ON search_claim_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -981,22 +981,22 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on search_claims
 -- ======================================================================
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_search_claims_after_delete
 AFTER DELETE ON search_claims
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'search-claims'; END;
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_search_claims_after_insert
 AFTER INSERT ON search_claims
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'search-claims'; END;
 
--- migration 0092
+-- migration 0001
 CREATE TRIGGER page_version_search_claims_after_update
 AFTER UPDATE ON search_claims
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'search-claims'; END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_search_claims_delete
 AFTER DELETE ON search_claims
 BEGIN
@@ -1004,7 +1004,7 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = OLD.category_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_search_claims_insert
 AFTER INSERT ON search_claims
 BEGIN
@@ -1012,7 +1012,7 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = NEW.category_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_search_claims_update
 AFTER UPDATE ON search_claims
 BEGIN
@@ -1020,7 +1020,7 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = NEW.category_id);
 END;
 
--- migration 0049
+-- migration 0001
 CREATE TRIGGER search_claims_maximum_rows
 BEFORE INSERT ON search_claims
 WHEN (SELECT COUNT(*) FROM search_claims) >= 500
@@ -1028,15 +1028,15 @@ BEGIN
   SELECT RAISE(ABORT, 'search coverage limit reached');
 END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_search_claims_delete AFTER DELETE ON search_claims
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_search_claims_insert AFTER INSERT ON search_claims
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_search_claims_update AFTER UPDATE ON search_claims
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -1044,7 +1044,7 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on submission_resources
 -- ======================================================================
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_submission_resources_delete
 AFTER DELETE ON submission_resources
 BEGIN
@@ -1053,7 +1053,7 @@ BEGIN
                     WHERE s.id = OLD.submission_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_submission_resources_insert
 AFTER INSERT ON submission_resources
 BEGIN
@@ -1062,7 +1062,7 @@ BEGIN
                     WHERE s.id = NEW.submission_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_submission_resources_update
 AFTER UPDATE ON submission_resources
 BEGIN
@@ -1071,7 +1071,7 @@ BEGIN
                     WHERE s.id = NEW.submission_id);
 END;
 
--- migration 0025
+-- migration 0001
 CREATE TRIGGER resource_submission_counts_after_link_delete AFTER DELETE ON submission_resources
 WHEN NOT EXISTS (SELECT 1 FROM submission_resources
                  WHERE submission_id = OLD.submission_id AND resource_id = OLD.resource_id)
@@ -1080,7 +1080,7 @@ BEGIN
   WHERE resource_id = OLD.resource_id;
 END;
 
--- migration 0025
+-- migration 0001
 CREATE TRIGGER resource_submission_counts_after_link_insert AFTER INSERT ON submission_resources
 WHEN (SELECT COUNT(*) FROM submission_resources
       WHERE submission_id = NEW.submission_id AND resource_id = NEW.resource_id) = 1
@@ -1089,7 +1089,7 @@ BEGIN
   WHERE resource_id = NEW.resource_id;
 END;
 
--- migration 0025
+-- migration 0001
 CREATE TRIGGER resource_submission_counts_after_link_update
 AFTER UPDATE OF submission_id, resource_id ON submission_resources
 WHEN OLD.submission_id IS NOT NEW.submission_id OR OLD.resource_id IS NOT NEW.resource_id
@@ -1104,15 +1104,15 @@ BEGIN
          WHERE submission_id = NEW.submission_id AND resource_id = NEW.resource_id) = 1;
 END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_submission_resources_delete AFTER DELETE ON submission_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_submission_resources_insert AFTER INSERT ON submission_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_submission_resources_update AFTER UPDATE ON submission_resources
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
@@ -1120,7 +1120,7 @@ BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 -- triggers on submissions
 -- ======================================================================
 
--- migration 0023
+-- migration 0001
 CREATE TRIGGER categories_count_after_submission_delete
 AFTER DELETE ON submissions
 BEGIN
@@ -1128,7 +1128,7 @@ BEGIN
   WHERE id = OLD.category_id;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER categories_count_after_submission_insert
 AFTER INSERT ON submissions
 WHEN (SELECT active FROM deferred_bookkeeping) = 0
@@ -1137,7 +1137,7 @@ BEGIN
   WHERE id = NEW.category_id;
 END;
 
--- migration 0023
+-- migration 0001
 CREATE TRIGGER categories_count_after_submission_move
 AFTER UPDATE OF category_id ON submissions
 WHEN OLD.category_id IS NOT NEW.category_id
@@ -1148,7 +1148,7 @@ BEGIN
   WHERE id = NEW.category_id;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_powers_after_submission_delete
 AFTER DELETE ON submissions
 WHEN OLD.also_exponents IS NOT NULL
@@ -1160,7 +1160,7 @@ BEGIN
     AND max_term = OLD.max_term AND discovered_at = OLD.discovered_at AND id = OLD.id;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_powers_after_submission_insert
 AFTER INSERT ON submissions
 WHEN NEW.also_exponents IS NOT NULL
@@ -1175,7 +1175,7 @@ BEGIN
   WHERE s.id = NEW.id AND s.also_exponents IS NOT NULL AND s.max_term IS NOT NULL;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER multigrade_powers_after_submission_update
 AFTER UPDATE OF category_id, discovered_at, max_term, also_exponents ON submissions
 WHEN NEW.also_exponents IS NOT NULL OR OLD.also_exponents IS NOT NULL
@@ -1195,13 +1195,13 @@ BEGIN
   WHERE s.id = NEW.id AND s.also_exponents IS NOT NULL AND s.max_term IS NOT NULL;
 END;
 
--- migration 0087
+-- migration 0001
 CREATE TRIGGER page_version_multigrade_after_submission_credit
 AFTER UPDATE OF contributor_id, tool_text, date_note, left_terms, right_terms ON submissions
 WHEN NEW.also_exponents IS NOT NULL
 BEGIN UPDATE page_versions SET version = version + 1 WHERE name = 'multigrade'; END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_submissions_delete
 AFTER DELETE ON submissions
 BEGIN
@@ -1212,7 +1212,7 @@ BEGIN
          WHERE c.id = OLD.category_id) = 0;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER power_version_after_submissions_insert
 AFTER INSERT ON submissions
 WHEN (SELECT active FROM deferred_bookkeeping) = 0
@@ -1224,7 +1224,7 @@ BEGIN
          WHERE c.id = NEW.category_id) = 1;
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_submissions_move
 AFTER UPDATE OF category_id ON submissions
 WHEN OLD.category_id IS NOT NEW.category_id
@@ -1235,7 +1235,7 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = NEW.category_id);
 END;
 
--- migration 0082
+-- migration 0001
 CREATE TRIGGER power_version_after_submissions_update
 AFTER UPDATE OF category_id, contributor_id, left_terms, right_terms, tool_text,
   discovered_at, date_note, family_k, also_exponents ON submissions
@@ -1244,21 +1244,21 @@ BEGIN
   WHERE exponent = (SELECT exponent FROM categories WHERE id = NEW.category_id);
 END;
 
--- migration 0027
+-- migration 0001
 CREATE TRIGGER site_version_after_submissions_delete AFTER DELETE ON submissions
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER site_version_after_submissions_insert
 AFTER INSERT ON submissions
 WHEN (SELECT active FROM deferred_bookkeeping) = 0
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0030
+-- migration 0001
 CREATE TRIGGER site_version_after_submissions_update AFTER UPDATE OF category_id, contributor_id, left_terms, right_terms, tool_text, discovered_at, family_k ON submissions
 BEGIN UPDATE site_version SET version = version + 1 WHERE id = 1; END;
 
--- migration 0086
+-- migration 0001
 CREATE TRIGGER submissions_identity_key_after_insert
 AFTER INSERT ON submissions
 WHEN NEW.identity_key IS NULL
@@ -1268,7 +1268,7 @@ BEGIN
   WHERE id = NEW.id;
 END;
 
--- migration 0025
+-- migration 0001
 CREATE TRIGGER submissions_identity_key_after_update
 AFTER UPDATE OF category_id, left_terms, right_terms ON submissions
 BEGIN
@@ -1277,7 +1277,7 @@ BEGIN
   WHERE id = NEW.id;
 END;
 
--- migration 0030
+-- migration 0001
 CREATE TRIGGER submissions_max_term_after_update
 AFTER UPDATE OF left_terms, right_terms ON submissions
 BEGIN
@@ -1295,7 +1295,7 @@ BEGIN
   WHERE id = NEW.id;
 END;
 
--- migration 0030
+-- migration 0001
 CREATE TRIGGER submissions_normalize_after_insert
 AFTER INSERT ON submissions
 WHEN NEW.max_term IS NULL
@@ -1316,7 +1316,7 @@ BEGIN
   WHERE id = NEW.id;
 END;
 
--- migration 0010
+-- migration 0001
 CREATE TRIGGER submissions_target_n_bounds
 BEFORE INSERT ON submissions
 WHEN EXISTS (
@@ -1331,7 +1331,7 @@ BEGIN
   SELECT RAISE(ABORT, 'N must be between 0 and 2500');
 END;
 
--- migration 0023
+-- migration 0001
 CREATE TRIGGER target_coverage_after_delete
 AFTER DELETE ON submissions
 WHEN (SELECT format FROM categories WHERE id = OLD.category_id) = 'target'
@@ -1342,7 +1342,7 @@ BEGIN
   DELETE FROM target_coverage WHERE solution_count <= 0;
 END;
 
--- migration 0088
+-- migration 0001
 CREATE TRIGGER target_coverage_after_insert
 AFTER INSERT ON submissions
 WHEN (SELECT active FROM deferred_bookkeeping) = 0
@@ -1353,7 +1353,7 @@ BEGIN
   ON CONFLICT (category_id, n) DO UPDATE SET solution_count = solution_count + 1;
 END;
 
--- migration 0023
+-- migration 0001
 CREATE TRIGGER target_coverage_after_update
 AFTER UPDATE OF category_id, right_terms ON submissions
 BEGIN
