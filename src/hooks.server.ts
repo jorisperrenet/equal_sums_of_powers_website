@@ -29,10 +29,38 @@ export const handle: Handle = async ({ event, resolve }) => {
 	counted.headers.set('x-d1-rows-read', String(counting.totals.read));
 	counted.headers.set('x-d1-rows-written', String(counting.totals.written));
 	counted.headers.set('x-d1-queries', String(counting.totals.queries));
+	// The five statements that read the most, as "rows x runs: statement".
+	const heaviest = [...counting.totals.heaviest]
+		.sort((left, right) => right[1].read - left[1].read)
+		.slice(0, 5)
+		.map(([query, { read, runs }]) => `${read} x${runs}: ${query}`);
+	if (heaviest.length) {
+		counted.headers.set('x-d1-heaviest', encodeURIComponent(heaviest.join(' | ')));
+	}
 	return counted;
 };
 
+// Programs that walk the web, by the name they give themselves.
+const CRAWLER = /bot\b|bot\/|crawl|spider|indexer|externalhit|externalagent|slurp/i;
+
+// The Multigrade page links to every combination of powers: a million
+// addresses, each a page of its own to build. The links are marked nofollow
+// and the selections noindex, but a crawler that follows them anyway (Meta's,
+// in December 2026, at seventy pages a minute) uses up the processor time and
+// the requests of a day. A crawler is refused a selection here, before
+// anything is read or built; the full list stays open to it.
+function refusedCrawler(event: Parameters<Handle>[0]['event']) {
+	if (!event.url.pathname.startsWith('/multigrade')) return null;
+	if (!event.url.searchParams.has('k') && !event.url.searchParams.has('shape')) return null;
+	if (!CRAWLER.test(event.request.headers.get('user-agent') ?? '')) return null;
+	return new Response('Selections of the Multigrade page are not open to crawlers.\n', {
+		status: 403,
+		headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex' }
+	});
+}
+
 const answer: Handle = async ({ event, resolve }) =>
+	refusedCrawler(event) ??
 	cachedPage(event, async () =>
 		resolve(event, {
 			transformPageChunk: ({ html }) => {

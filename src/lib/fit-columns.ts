@@ -8,7 +8,9 @@
 //
 //   * the category and the date are never broken: they get their full width;
 //   * the identity gets the width of the longest identity on one line, but no
-//     more than the screen, so that a long identity wraps within one screen;
+//     more than the screen. A longer identity is not broken: it stays on one
+//     line and scrolls sideways within its own cell (.identity-scrolls in
+//     layout.css), so that the other columns stay where they are;
 //   * the tools and other columns get their widest entry on one line when that
 //     is short, and otherwise room for it on two lines;
 //   * the contributor is the column that gives way. If the table fits the
@@ -25,6 +27,8 @@ const NARROW = 640;
 // to which a column keeps its widest entry on one line; and the room added to
 // half an entry so that it breaks into two lines and not three.
 const IDENTITY_SHARE = 0.94;
+// The share of a wide screen the identity is given before the others.
+const WIDE_IDENTITY_SHARE = 0.4;
 const ONE_LINE_EM = 13;
 const TWO_LINE_SLACK = 1.15;
 // Columns that are never broken, by their heading.
@@ -38,6 +42,8 @@ export function fitColumns(table: HTMLTableElement) {
 	function clear(headers: HTMLTableCellElement[]) {
 		table.style.width = '';
 		table.style.minWidth = '';
+		table.style.removeProperty('--identity-width');
+		table.classList.remove('identity-scrolls');
 		for (const header of headers) {
 			header.style.width = '';
 			header.style.minWidth = '';
@@ -50,6 +56,7 @@ export function fitColumns(table: HTMLTableElement) {
 		const room = box!.clientWidth;
 		if (!headers.length) return;
 		const narrow = room < NARROW;
+		table.classList.toggle('identity-scrolls', narrow);
 		const measure = (state: string) => {
 			table.classList.add(state);
 			const widths = headers.map((header) => header.getBoundingClientRect().width);
@@ -87,12 +94,41 @@ export function fitColumns(table: HTMLTableElement) {
 					: // It cannot fit: two lines for the names, and the table scrolls.
 						Math.max(least[contributor], twoLines(natural[contributor]));
 		}
+		if (!narrow && identity >= 0) {
+			// On a wide screen the identity takes what the other columns leave. When
+			// that is less than its share, the columns that may be broken give up
+			// room, each in proportion to what it can spare, down to its longest word.
+			const wanted = Math.min(
+				natural[identity],
+				Math.max(least[identity], room * WIDE_IDENTITY_SHARE)
+			);
+			const others = sum(widths) - widths[identity];
+			const short = wanted - (room - others);
+			const slack = widths.map((width, index) =>
+				index === identity || UNBROKEN.has(names[index]) ? 0 : Math.max(0, width - least[index])
+			);
+			const spare = sum(slack);
+			if (short > 0 && spare > 0) {
+				const part = Math.min(1, short / spare);
+				slack.forEach((room, index) => (widths[index] -= room * part));
+			}
+		}
 		const rounded = widths.map(Math.ceil);
+		if (narrow && identity >= 0) {
+			// The room for the identity itself, within the cell's padding.
+			const cell = table.tBodies[0]?.rows[0]?.cells[identity];
+			const style = cell ? getComputedStyle(cell) : null;
+			const padding = style
+				? Number.parseFloat(style.paddingLeft) +
+					Number.parseFloat(style.paddingRight) +
+					Number.parseFloat(style.borderRightWidth)
+				: 0;
+			table.style.setProperty('--identity-width', `${Math.floor(rounded[identity] - padding)}px`);
+		}
 		const total = sum(rounded);
 		headers.forEach((header, index) => {
-			// In a table that fits, and on a wide screen, the identity takes
-			// whatever is left.
-			if ((total <= room || !narrow) && index === identity) return;
+			// On a wide screen the identity takes whatever is left.
+			if (!narrow && index === identity) return;
 			header.style.width = `${rounded[index]}px`;
 			header.style.minWidth = `${rounded[index]}px`;
 		});

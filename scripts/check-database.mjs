@@ -350,6 +350,49 @@ if (Number(claimCount) > 500) {
 	failures.push(`search_claims: contains ${claimCount} rows; maximum is 500`);
 }
 
+// Bookkeeping per batch (migration 0088): the flag is set only inside a batch
+// of the Contribute form, the index of the Multigrade page has one row per
+// multigrade and power, and the counts behind its grid match the index.
+const hasMigration0088 =
+	execute(
+		`SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'multigrade_groups'`
+	)[0]?.count > 0;
+if (hasMigration0088) {
+	if (Number(execute(`SELECT active FROM deferred_bookkeeping WHERE id = 1`)[0]?.active) !== 0) {
+		failures.push('deferred_bookkeeping: the flag is set outside a batch');
+	}
+	const indexRows = `SELECT p.value AS power, s.id
+		 FROM submissions s JOIN categories c ON c.id = s.category_id AND c.format = 'equality',
+		      json_each('[0,' || replace(trim(s.also_exponents, ','), 's', '') || ',' || c.exponent || ']') p
+		 WHERE s.also_exponents IS NOT NULL AND s.max_term IS NOT NULL
+		 UNION ALL
+		 SELECT p.value, m.id
+		 FROM multigrades m, json_each('[0,' || replace(trim(m.exponents, ','), 's', '') || ']') p
+		 WHERE m.max_term IS NOT NULL`;
+	const [{ expected, stored: storedIndexRows }] = execute(
+		`SELECT (SELECT COUNT(*) FROM (${indexRows})) AS expected,
+		        (SELECT COUNT(*) FROM multigrade_powers) AS stored`
+	);
+	if (Number(expected) !== Number(storedIndexRows)) {
+		failures.push(
+			`multigrade_powers: holds ${storedIndexRows} rows but the multigrades need ${expected}`
+		);
+	}
+	const counted = `SELECT exponent, left_count, right_count, powers, COUNT(*) AS count
+		 FROM multigrade_powers WHERE power = 0 GROUP BY exponent, left_count, right_count, powers`;
+	const kept = `SELECT exponent, left_count, right_count, powers, count FROM multigrade_groups`;
+	for (const group of execute(`${counted} EXCEPT ${kept}`)) {
+		failures.push(
+			`multigrade_groups (${group.exponent}, ${group.left_count}, ${group.right_count}) ${group.powers}: ${group.count} multigrades exist but the count differs or is missing`
+		);
+	}
+	for (const group of execute(`${kept} EXCEPT SELECT * FROM (${counted})`)) {
+		failures.push(
+			`multigrade_groups (${group.exponent}, ${group.left_count}, ${group.right_count}) ${group.powers}: counts ${group.count} but that many multigrades do not exist`
+		);
+	}
+}
+
 if (failures.length) {
 	console.error(`Database audit failed with ${failures.length} problem(s):`);
 	for (const failure of failures) console.error(`- ${failure}`);

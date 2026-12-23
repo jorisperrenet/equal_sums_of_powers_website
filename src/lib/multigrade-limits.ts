@@ -9,9 +9,15 @@
 //   * Each further power j besides k = 1 allows j more terms on the longer side:
 //     k = 2, 6 allows two more than k = 6, k = 4, 6 four more and k = 2, 4, 6 six
 //     more. A higher power is the harder condition, so it buys more terms.
+//     Fewer terms than the smallest category of the row are always allowed,
+//     down to a against a.
 //   * The same holds for any number of powers, so the limit grows steadily:
 //     k = 1, 2, 3, 4, 5 allows 2 + 3 + 4 = 9 more terms than k = 5. No side has
 //     more than MAX_TERMS terms.
+
+//   * Some systems of powers have so many solutions in their largest shapes that
+//     listing them says nothing: a search to a modest bound finds thousands.
+//     Those shapes are refused (TOO_PLENTIFUL below), with or without k = 1.
 
 export const MAX_TERMS = 60;
 // The multigrade table takes solutions from this largest power on.
@@ -19,16 +25,40 @@ export const MIN_TABLE_POWER = 5;
 // Below it, a largest power is taken only when it is listed here, with the
 // shapes allowed: for each number of terms a, the fewest and the most terms b.
 //
-// Third powers: 2 against 3 or 4 terms, and 3 against 3. One term against any
-// number is impossible when the squares and the cubes both agree (the cubes of
-// smaller terms sum to less), and so is 2 against 2. An exhaustive search finds
-// k = 2, 3 rare in the allowed shapes: 2 solutions with 2 against 3 terms up to
-// 600, 14 with 2 against 4 up to 100, 38 with 3 against 3 up to 300. From 3
-// against 4 terms on they come in hundreds, as do those of k = 1, 2, 3, whose
-// smallest shape that is.
+// Third powers: 2 against 3 or 4 terms. One term against any number is
+// impossible when the squares and the cubes both agree (the cubes of smaller
+// terms sum to less), and so is 2 against 2. An exhaustive search of December
+// 2026 found 22 solutions of k = 2, 3 with 2 against 3 terms up to 4000 and 412
+// with 2 against 4 up to 1100. With 3 against 3 terms it found 5,619 up to
+// 4000, too many to list: that shape takes no new solutions, and the ones
+// stored before stay. From 3 against 4 terms on they come in hundreds, as do
+// those of k = 1, 2, 3, whose smallest shape that is.
 export const SMALL_POWER_TERMS: Record<number, Record<number, [number, number]>> = {
-	3: { 2: [3, 4], 3: [3, 3] }
+	3: { 2: [3, 4] }
 };
+
+// Shapes refused although the rule above allows them, by the powers besides
+// k = 1 the solution holds for, exactly those and no others. A search of
+// December 2026 found 38,000 solutions in them: 13,872 for k = 1, 3, 5 with 4
+// against 4 terms alone, and 14,233 for k = 2, 4, 6 with 6 against 6. For
+// k = 2, 4, 6 with 4 against 4 and 5 against 5 terms it found 3,858 more, most
+// of them members of one family (Chernick's). The solutions stored in a
+// refused shape before stay listed.
+const TOO_PLENTIFUL: Record<string, (a: number, b: number) => boolean> = {
+	'2,6': (a, b) => a + b === 8 || a + b === 9,
+	'3,5': (a, b) => (a === 4 && b === 4) || a + b === 9,
+	'2,4,6': (a, b) => (a === b && (a === 4 || a === 5)) || (a + b >= 11 && a + b <= 13)
+};
+
+// Whether a against b terms is a refused shape for a solution that holds for
+// exactly these powers.
+export function tooPlentiful(powers: number[], a: number, b: number) {
+	const system = [...new Set(powers)]
+		.filter((power) => power > 1)
+		.sort((left, right) => left - right)
+		.join(',');
+	return TOO_PLENTIFUL[system]?.(a, b) ?? false;
+}
 
 // Per power and per number of terms a on the shorter side: the fewest and the
 // most terms b the site has an (unconditioned) equality category for.
@@ -67,17 +97,21 @@ export function extraTerms(powers: number[]) {
 // (a ≤ b).
 export function shapeAllowed(edges: CategoryEdges, powers: number[], a: number, b: number) {
 	if (a < 1 || b < a || b > MAX_TERMS) return false;
+	if (tooPlentiful(powers, a, b)) return false;
 	const small = SMALL_POWER_TERMS[Math.max(...powers)];
 	if (small) return a in small && b >= small[a][0] && b <= small[a][1];
 	const edge = edgeOf(edges, Math.max(...powers), a);
 	if (!edge) return false;
 	const extra = extraTerms(powers);
 	if (edge.beyond && !extra) return false;
-	return b >= edge.from && b - edge.to <= extra;
+	// A solution for several powers may have fewer terms than the smallest
+	// category of its row: it is the harder find.
+	return (extra > 0 || b >= edge.from) && b - edge.to <= extra;
 }
 
 // The shapes the picked powers allow, for the grid of the Multigrade page: for
 // each a, the first and last b. The largest power picked sets the fewest terms.
+// The refused shapes lie within these rows; shapeAllowed tells them apart.
 export function gridRows(edges: CategoryEdges, picked: number[]): Map<number, [number, number]> {
 	const rows = new Map<number, [number, number]>();
 	const top = Math.max(...picked);

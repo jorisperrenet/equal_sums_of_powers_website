@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 	import PowerStrip from '$lib/components/PowerStrip.svelte';
+	import Parameterizations from '$lib/components/Parameterizations.svelte';
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
 	import { normalizeIdentity } from '$lib/identity';
@@ -20,10 +21,16 @@
 	let { data }: { data: PageData } = $props();
 
 	// The address of the page for these powers and this shape.
-	function href(powers: number[], shape: [number, number] | null = null, page = 1) {
+	function href(
+		powers: number[],
+		shape: [number, number] | null = null,
+		page = 1,
+		largestFirst = false
+	) {
 		const parts = [
 			powers.length ? `k=${powers.join(',')}` : '',
 			shape ? `shape=${shape.join(',')}` : '',
+			largestFirst ? 'order=largest' : '',
 			page > 1 ? `page=${page}` : ''
 		].filter(Boolean);
 		return `${resolve('/multigrade/')}${parts.length ? `?${parts.join('&')}` : ''}`;
@@ -63,7 +70,14 @@
 			return { tex: data.readout, count: solutions(data.total) };
 		}
 		return {
-			tex: renderTex(multigradeEquationTex([hovered.a, hovered.b], [data.picked.join(',')])),
+			tex: renderTex(
+				multigradeEquationTex(
+					[hovered.a, hovered.b],
+					hovered.sets.length >= 1 && hovered.sets.length <= 3
+						? hovered.sets
+						: [data.picked.join(',')]
+				)
+			),
 			count:
 				solutions(hovered.count) +
 				(hovered.within
@@ -247,6 +261,8 @@
 												<th class="side">{row.a}</th>
 												{#each data.columns as b (b)}
 													{@const cell = row.cells.find((other) => other.b === b)}
+													{@const grade =
+														data.gridGrades?.[`${Math.min(row.a, b)},${Math.max(row.a, b)}`]}
 													{#if !cell}
 														<td></td>
 													{:else if cell.count}
@@ -260,15 +276,27 @@
 																data-sveltekit-noscroll
 																rel="nofollow"
 																aria-current={current ? 'true' : undefined}
-																aria-label={`${row.a} against ${b} terms: ${cell.count.toLocaleString('en-US')} verified`}
-																class={[cell.within && tint(cell.count), current && 'current']}
+																aria-label={`${row.a} against ${b} terms: ${cell.count.toLocaleString('en-US')} verified${grade ? `, infinitely many known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})` : ''}`}
+																class={[
+																	cell.within && tint(cell.count),
+																	current && 'current',
+																	grade
+																]}
 																data-length={shortCount(cell.count).length}
 																>{shortCount(cell.count)}</a
 															>
 														</td>
 													{:else}
+														{@const current = data.shape?.[0] === row.a && data.shape?.[1] === b}
 														<td class="has" onmouseenter={() => (hovered = { a: row.a, ...cell })}
-															><span class="empty"></span></td
+															><a
+																href={href(data.picked, current ? null : [row.a, b])}
+																data-sveltekit-noscroll
+																rel="nofollow"
+																aria-current={current ? 'true' : undefined}
+																aria-label={`${row.a} against ${b} terms: no solution yet${grade ? `, infinitely many known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})` : ''}`}
+																class={['empty', current && 'current', grade]}
+															></a></td
 														>
 													{/if}
 												{/each}
@@ -293,10 +321,13 @@
 	</SiteHeader>
 
 	<main class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-9" use:hoverNotes>
-		<h1 class="font-serif text-2xl font-bold">
-			{#if data.shape}
-				Multigrades for k = {data.picked.join(', ')} with {data.shape[0]} against {data.shape[1]}
-				terms
+		<h1
+			class={data.heading
+				? 'overflow-x-auto text-xl leading-8 whitespace-nowrap'
+				: 'font-serif text-2xl font-bold'}
+		>
+			{#if data.heading}
+				{@html data.heading}
 			{:else if data.picked.length}
 				Multigrades for k = {data.picked.join(', ')}
 			{:else}
@@ -319,8 +350,15 @@
 				>.
 			{/if}
 		</p>
+		<div class="mb-4">
+			<Parameterizations
+				families={data.parameterizations}
+				subject={data.shape ? 'this system of equations' : 'these powers together'}
+				prominent
+			/>
+		</div>
 		{#if data.rows.length}
-			<div class="overflow-x-auto border border-[#aaa] bg-white">
+			<div class="relative overflow-x-auto border border-[#aaa] bg-white">
 				<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
 					<thead>
 						<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
@@ -345,13 +383,15 @@
 								class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
 							>
 								<td class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base">
-									{#each identity.left as term, i (i)}<span class="term"
-											>{#if i}<span class="px-1">+</span>{/if}{term}<sup><i>k</i></sup></span
-										><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
-											>{#if i}<span class="px-1">+</span>{:else}<span
-													class="pr-2 pl-1 font-sans font-bold">=</span
-												>{/if}{term}<sup><i>k</i></sup></span
-										><wbr />{/each}
+									<div class="identity-line">
+										{#each identity.left as term, i (i)}<span class="term"
+												>{#if i}<span class="px-1">+</span>{/if}{term}<sup><i>k</i></sup></span
+											><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
+												>{#if i}<span class="px-1">+</span>{:else}<span
+														class="pr-2 pl-1 font-sans font-bold">=</span
+													>{/if}{term}<sup><i>k</i></sup></span
+											><wbr />{/each}
+									</div>
 								</td>
 								<td class="border-r border-[#ddd] px-2 py-2">
 									k =
@@ -405,7 +445,16 @@
 			</div>
 			<p class="mt-2 text-xs text-[#666]">
 				{data.total.toLocaleString('en-US')}
-				{data.total === 1 ? 'solution' : 'solutions'}, sorted by highest term, smallest first.
+				{data.total === 1 ? 'solution' : 'solutions'}, sorted by highest term,
+				{data.largestFirst ? 'largest' : 'smallest'} first.
+				{#if data.total > 1}
+					<a
+						href={href(data.picked, data.shape, 1, !data.largestFirst)}
+						rel="nofollow"
+						class="text-[#0645ad] hover:underline"
+						>Show the {data.largestFirst ? 'smallest' : 'largest'} first</a
+					>
+				{/if}
 			</p>
 			{#if pages > 1}
 				<nav
@@ -414,7 +463,7 @@
 				>
 					{#if data.page > 1}
 						<a
-							href={href(data.picked, data.shape, data.page - 1)}
+							href={href(data.picked, data.shape, data.page - 1, data.largestFirst)}
 							class="text-[#0645ad] hover:underline">← Previous</a
 						>
 					{/if}
@@ -428,7 +477,7 @@
 							>
 						{:else}
 							<a
-								href={href(data.picked, data.shape, page)}
+								href={href(data.picked, data.shape, page, data.largestFirst)}
 								class="border border-[#aaa] bg-white px-2 py-1 text-[#0645ad] hover:bg-[#f2f2ee] hover:underline"
 								aria-label={`Page ${page}`}>{page}</a
 							>
@@ -436,14 +485,18 @@
 					{/each}
 					{#if data.page < pages}
 						<a
-							href={href(data.picked, data.shape, data.page + 1)}
+							href={href(data.picked, data.shape, data.page + 1, data.largestFirst)}
 							class="text-[#0645ad] hover:underline">Next →</a
 						>
 					{/if}
 				</nav>
 			{/if}
 		{:else}
-			<p class="text-sm text-[#555]">No solution is known yet that holds for these powers.</p>
+			<p class="text-sm text-[#555]">
+				No solution is listed yet that holds for these powers{data.shape
+					? ` with ${data.shape[0]} against ${data.shape[1]} terms`
+					: ''}.
+			</p>
 		{/if}
 	</main>
 </div>

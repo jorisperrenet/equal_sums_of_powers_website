@@ -19,6 +19,7 @@
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
 		"db:migrate:local": "wrangler d1 migrations apply manifold --local",
+		"db:describe": "node --disable-warning=ExperimentalWarning scripts/describe-database.mjs",
 		"db:pull": "sh scripts/pull-production-db.sh",
 		"editor": "node scripts/editor-token.mjs",
 		"research:import": "node scripts/import-research-drafts.mjs",

@@ -73,20 +73,28 @@ export async function storeRendered(db: D1Database, revisionId: number, page: Re
 }
 
 // The stored page of a revision; rendered and stored now if it is missing.
-export async function renderedPage(
-	db: D1Database,
-	context: Context,
-	revision: { id: number; body: string; sources: string; further: string }
-): Promise<RenderedPage> {
-	const stored = await loadRendered(db, revision.id);
-	if (stored) return stored;
+// The addresses of the equality categories, which a page links its (k, a, b)
+// to. Close to two thousand rows: a caller that renders several pages in one
+// request reads them once and hands them to renderedPage.
+export async function loadCategoryPaths(db: D1Database) {
 	const categories = await db
 		.prepare(
 			`SELECT id, exponent, left_count, right_count FROM categories
 			 WHERE format = 'equality' AND id = exponent || '-' || left_count || '-' || right_count`
 		)
 		.all<{ id: string; exponent: number; left_count: number; right_count: number }>();
-	const page = renderPage(revision, categoryPathsFrom(categories.results));
+	return categoryPathsFrom(categories.results);
+}
+
+export async function renderedPage(
+	db: D1Database,
+	context: Context,
+	revision: { id: number; body: string; sources: string; further: string },
+	paths?: () => ReturnType<typeof loadCategoryPaths>
+): Promise<RenderedPage> {
+	const stored = await loadRendered(db, revision.id);
+	if (stored) return stored;
+	const page = renderPage(revision, await (paths ?? (() => loadCategoryPaths(db)))());
 	const saved = storeRendered(db, revision.id, page).catch((cause) => {
 		console.error('storing a rendering failed:', cause instanceof Error ? cause.message : cause);
 	});

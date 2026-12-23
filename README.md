@@ -38,7 +38,41 @@ Create and verify the migration locally with:
 npx wrangler d1 migrations create manifold descriptive_name
 npm run db:migrate:local
 npm run check:database
+npm run db:describe
 ```
+
+`npm run db:describe` replays the migrations into an empty database and writes what they add up to:
+[`database/schema.sql`](database/schema.sql), every table with its indexes and triggers, and
+[`database/README.md`](database/README.md), which lists for each kind of change the triggers it
+fires and the tables they write. Read those two files, not the migrations, to see what the database
+does; commit them with the migration. `npm run db:describe -- --check` fails when they are out of date.
+
+### Importing many solutions
+
+A migration that inserts solutions goes through the triggers row by row, and Cloudflare counts every
+row they read and write. Measured on 500 rows of `(3, 3; N)` in local D1 (23 December 2026):
+
+| How the rows are inserted                                              | Rows read per solution | Rows written per solution |
+| ---------------------------------------------------------------------- | ---------------------- | ------------------------- |
+| Terms only; triggers fill in `max_term` and `identity_key`             | 76                     | 27                        |
+| With `max_term`, `identity_key` and the date as stored (`…T00:00:00Z`) | 35                     | 16                        |
+| The same, counted once after the rows (see below)                      | 16                     | 11                        |
+
+So an import should carry the derived columns in its rows: `max_term` as `maxTermKey` gives it
+(`src/lib/terms.ts`) and `identity_key` as the site computes it (`src/lib/identity.ts`). Each one
+left out makes a trigger write the row again.
+
+For a large import the counting can be done once. Set `deferred_bookkeeping.active` to 1 before the
+insert and back to 0 after it (migration 0088), then add the inserted rows to
+`categories.submission_count`, `power_versions`, `target_coverage` and, for solutions that hold for
+lower powers, `multigrade_groups`, and raise `site_version`. `npm run check:database` compares every
+one of these with the solutions afterwards, so run it before the migration is applied anywhere else.
+
+`scripts/generate-solution-import.mjs` writes such migrations from a file of verified solutions (one
+JSON object per line, as in `to-contribute/multigrades/solutions.jsonl`): it computes every stored
+value with the site's own functions, leaves out what the Multigrade page does not take or the local
+database already has, and cuts the import into parts that each stay well below a day's limit of
+rows written.
 
 Valid public submissions are recomputed with exact `BigInt` arithmetic, checked for primitivity, deduplicated, and inserted automatically.
 

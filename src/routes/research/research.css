@@ -137,6 +137,15 @@
 	overflow-x: auto;
 	padding: 0.2em 0;
 }
+/* A formula within a line that is wider than the line (see src/lib/wide-math.ts)
+   scrolls sideways in its own box, so that the page does not. */
+.prose-research .katex.math-wide {
+	display: inline-block;
+	max-width: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
+	vertical-align: bottom;
+}
 .prose-research hr {
 	border: 0;
 	border-top: 1px solid #c9c9c3;

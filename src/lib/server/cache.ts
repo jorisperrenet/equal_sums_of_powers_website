@@ -7,6 +7,8 @@
 // Entries for older versions are simply never requested again and age out.
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
+export type PageVersion = 'categories' | 'multigrade' | 'references' | 'search-claims';
+
 export type QueryCache = <T>(key: string, compute: () => Promise<T>) => Promise<T>;
 
 // A read-through cache for D1 query results, in the Cloudflare Cache API of the
@@ -19,33 +21,50 @@ export type QueryCache = <T>(key: string, compute: () => Promise<T>) => Promise<
 // 0082) and outlive changes to the other powers. A category page uses it for
 // everything it reads. With 'research' they are kept under research_version
 // (migration 0055), for what comes from the research posts.
-// With 'categories' or 'multigrade' they are kept under the version of that
-// name in page_versions (migration 0087).
+// With a name ('categories', 'multigrade', 'references', 'search-claims') they
+// are kept under the version of that name in page_versions (migrations 0087
+// and 0092). Until the migration that adds a name is applied, its entries are
+// kept under the version of the site, which rises with every change.
 export function createQueryCache(
 	platform: App.Platform | undefined,
 	origin: string,
-	power?: number | 'research' | 'categories' | 'multigrade' | null
+	power?: number | 'research' | PageVersion | null
 ): QueryCache {
-	const scope = typeof power === 'string' ? `${power}-` : power ? `power-${power}-` : '';
+	const named = typeof power === 'string' && power !== 'research' ? power : null;
 	const cache = platform?.caches?.default;
 	const db = platform?.env.DB;
-	let dataVersion: Promise<number | null> | undefined;
+	let dataVersion: Promise<{ scope: string; version: number } | null> | undefined;
 
 	return async (key, compute) => {
 		if (!cache || !db) return compute();
-		dataVersion ??= (
-			power === 'research'
-				? db.prepare('SELECT version FROM research_version WHERE id = 1')
-				: power === 'categories' || power === 'multigrade'
-					? db.prepare('SELECT version FROM page_versions WHERE name = ?').bind(power)
+		dataVersion ??= (async () => {
+			if (named) {
+				const row = await db
+					.prepare(
+						`SELECT (SELECT version FROM page_versions WHERE name = ?) AS own,
+						        (SELECT version FROM site_version WHERE id = 1) AS site`
+					)
+					.bind(named)
+					.first<{ own: number | null; site: number | null }>();
+				if (row?.own != null) return { scope: `${named}-`, version: row.own };
+				return row?.site != null ? { scope: '', version: row.site } : null;
+			}
+			const version = await (
+				power === 'research'
+					? db.prepare('SELECT version FROM research_version WHERE id = 1')
 					: power
 						? db.prepare('SELECT version FROM power_versions WHERE exponent = ?').bind(power)
 						: db.prepare('SELECT version FROM site_version WHERE id = 1')
-		)
-			.first<number>('version')
-			.catch(() => null);
-		const version = await dataVersion;
-		if (version === null) return compute();
+			).first<number>('version');
+			if (version === null) return null;
+			return {
+				scope: power === 'research' ? 'research-' : power ? `power-${power}-` : '',
+				version
+			};
+		})().catch(() => null);
+		const found = await dataVersion;
+		if (found === null) return compute();
+		const { scope, version } = found;
 
 		const cacheKey = `${origin}/__cache/${__DATA_SHAPE__}/${scope}${version}/${key}`;
 		const hit = await cache.match(cacheKey);

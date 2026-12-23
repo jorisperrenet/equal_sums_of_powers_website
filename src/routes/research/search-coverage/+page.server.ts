@@ -28,7 +28,6 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			preselect: null
 		};
 	}
-	const cached = createQueryCache(platform, url.origin);
 	// The list of categories changes only when a category is added or renamed.
 	const categories = await createQueryCache(
 		platform,
@@ -36,16 +35,30 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		'categories'
 	)('coverage/categories', async () => {
 		const result = await db
-			.prepare(
-				`SELECT id, exponent, left_count, right_count, format, notation FROM categories
-				 ORDER BY exponent ASC, left_count ASC, right_count ASC`
-			)
+			.prepare(`SELECT id, exponent, left_count, right_count, format, notation FROM categories`)
 			.all<CategoryRow>();
-		return result.results;
+		// Sorted here: the database has no index in this order and would count
+		// every row a second time for sorting it.
+		return result.results.sort(
+			(one, other) =>
+				one.exponent - other.exponent ||
+				one.left_count - other.left_count ||
+				one.right_count - other.right_count
+		);
 	});
-	const searchClaims = await cached('home/search-claims', () => loadSearchClaims(db));
+	// The claims and the references have versions of their own (migration 0092):
+	// a new solution changes neither.
+	const searchClaims = await createQueryCache(
+		platform,
+		url.origin,
+		'search-claims'
+	)('home/search-claims', () => loadSearchClaims(db));
 	// The numbering of the references page: by id.
-	const references = await cached('coverage/references', async () => {
+	const references = await createQueryCache(
+		platform,
+		url.origin,
+		'references'
+	)('coverage/references', async () => {
 		const result = await db
 			.prepare('SELECT id, title, url FROM resources ORDER BY id ASC')
 			.all<{ id: number; title: string; url: string }>();

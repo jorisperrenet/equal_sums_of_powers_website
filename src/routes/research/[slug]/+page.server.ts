@@ -2,12 +2,15 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { indexNow } from '$lib/server/indexnow';
 import { notify } from '$lib/server/notify';
-import { renderTitle, titleText } from '$lib/markdown';
+import { renderMarkdown, renderTitle, titleText } from '$lib/markdown';
 import { renderedPage } from '$lib/server/rendering';
+import { createQueryCache } from '$lib/server/cache';
+import { parameterizationOf } from '$lib/server/parameterizations';
 import {
 	FILES_PER_POST,
 	FILE_LIMIT,
 	KIND_LABEL,
+	loadCategoryPaths,
 	loadRelatedPosts,
 	loadRevision,
 	requireEditorAndPost,
@@ -61,10 +64,19 @@ export const load: PageServerLoad = async (event) => {
 			.bind(post.id)
 			.first<{ n: number }>()
 	]);
-	const [page, related] = await Promise.all([
+	const [page, related, parameterization] = await Promise.all([
 		renderedPage(db, event.platform?.ctx, revision),
-		loadRelatedPosts(db, post.id, editor !== null)
+		loadRelatedPosts(db, post.id, editor !== null),
+		// Its grade and shapes when the page is a parameterization (migration 0089).
+		post.kind === 'note' ? parameterizationOf(db, post.id) : null
 	]);
+	const familyPaths = parameterization
+		? await createQueryCache(
+				event.platform,
+				event.url.origin,
+				'categories'
+			)('category-paths', () => loadCategoryPaths(db))
+		: {};
 	// The HTML itself travels outside the page data (see src/hooks.server.ts).
 	event.locals.researchHtml = {
 		html: page.html,
@@ -74,6 +86,19 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		post,
 		kindLabel: KIND_LABEL[post.kind],
+		parameterization: parameterization && {
+			grade: parameterization.grade,
+			shapes: parameterization.shapes.map((shape) => ({
+				...shape,
+				noteHtml: shape.note.trim() ? renderMarkdown(shape.note).html : '',
+				// The categories of the archive this shape gives solutions of.
+				categories: shape.powers
+					.filter((power) => !shape.signed?.includes(power))
+					.map((power) => `${power}-${shape.left}-${shape.right}`)
+					.filter((id) => familyPaths[id])
+					.map((id) => ({ id, path: familyPaths[id] }))
+			}))
+		},
 		title: titleText(revision.title),
 		titleHtml: renderTitle(revision.title),
 		headings: page.meta.headings,

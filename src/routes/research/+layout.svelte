@@ -4,6 +4,7 @@
 	import './research.css';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 	import { copyButtons } from '$lib/copy-buttons';
+	import { wideMath } from '$lib/wide-math';
 	import { hoverNotes } from '$lib/hover-notes';
 
 	let { data, children } = $props();
@@ -25,7 +26,12 @@
 			{/if}
 		{/snippet}
 	</SiteHeader>
-	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9" use:hoverNotes use:copyButtons>
+	<main
+		class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9"
+		use:hoverNotes
+		use:copyButtons
+		use:wideMath
+	>
 		{@render children()}
 	</main>
 	<footer class="border-t border-[#b9b9b4] bg-white">

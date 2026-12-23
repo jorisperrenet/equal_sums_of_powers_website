@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { categoryEdges, gridRows, shapeAllowed, tableAccepts } from './multigrade-limits';
+import {
+	categoryEdges,
+	gridRows,
+	shapeAllowed,
+	tableAccepts,
+	tooPlentiful
+} from './multigrade-limits';
 
 // The equality categories of sixth powers: (6,1,5), (6,1,6), (6,2,4), (6,2,5), (6,3,3), (6,3,4).
 const edges = categoryEdges(
@@ -21,31 +27,60 @@ describe('shapeAllowed', () => {
 	});
 
 	it('allows j more terms for each further power j besides k = 1', () => {
-		expect(shapeAllowed(edges, [2, 6], 3, 6)).toBe(true);
-		expect(shapeAllowed(edges, [1, 2, 6], 3, 6)).toBe(true);
-		expect(shapeAllowed(edges, [1, 2, 6], 3, 7)).toBe(false);
+		expect(shapeAllowed(edges, [3, 6], 3, 7)).toBe(true);
+		expect(shapeAllowed(edges, [1, 3, 6], 3, 7)).toBe(true);
+		expect(shapeAllowed(edges, [1, 3, 6], 3, 8)).toBe(false);
 		expect(shapeAllowed(edges, [4, 6], 3, 8)).toBe(true);
-		expect(shapeAllowed(edges, [2, 4, 6], 3, 10)).toBe(true);
-		expect(shapeAllowed(edges, [2, 4, 6], 3, 11)).toBe(false);
+		expect(shapeAllowed(edges, [3, 4, 6], 3, 11)).toBe(true);
+		expect(shapeAllowed(edges, [3, 4, 6], 3, 12)).toBe(false);
 	});
 
 	it('goes on below the last row of categories from two powers on', () => {
 		expect(shapeAllowed(edges, [1, 6], 4, 4)).toBe(false);
-		expect(shapeAllowed(edges, [2, 6], 4, 5)).toBe(true);
-		expect(shapeAllowed(edges, [2, 6], 4, 6)).toBe(false);
+		expect(shapeAllowed(edges, [3, 6], 4, 6)).toBe(true);
+		expect(shapeAllowed(edges, [3, 6], 4, 7)).toBe(false);
+	});
+
+	it('takes fewer terms than the smallest category of a row, from two powers on', () => {
+		const withRow = categoryEdges([
+			{ exponent: 10, left_count: 7, right_count: 8 },
+			{ exponent: 10, left_count: 8, right_count: 9 }
+		]);
+		expect(shapeAllowed(withRow, [2, 4, 6, 8, 10], 8, 8)).toBe(true);
+		expect(shapeAllowed(withRow, [10], 8, 8)).toBe(false);
 	});
 
 	it('keeps adding terms for four and more powers, without a jump', () => {
-		// k = 1, 2, 4, 6: six more terms. Below the last row of categories the
-		// edge is 1 for six terms a side, so 6 against 7 is the widest there.
-		expect(shapeAllowed(edges, [1, 2, 4, 6], 6, 7)).toBe(true);
-		expect(shapeAllowed(edges, [1, 2, 4, 6], 6, 8)).toBe(false);
+		// k = 1, 2, 3, 6: five more terms. Below the last row of categories the
+		// edge is 1 for six terms a side, so 6 against 6 is the widest there.
+		expect(shapeAllowed(edges, [1, 2, 3, 6], 6, 6)).toBe(true);
+		expect(shapeAllowed(edges, [1, 2, 3, 6], 6, 7)).toBe(false);
 		expect(shapeAllowed(edges, [1, 2, 3, 4, 5, 6], 3, 18)).toBe(true);
 		expect(shapeAllowed(edges, [1, 2, 3, 4, 5, 6], 3, 19)).toBe(false);
 	});
 
 	it('knows no shapes for a largest power without categories', () => {
 		expect(shapeAllowed(edges, [2, 7], 3, 4)).toBe(false);
+	});
+
+	it('refuses the shapes with too many solutions, with or without k = 1', () => {
+		// k = 2, 6: 8 or 9 terms in all.
+		expect(shapeAllowed(edges, [2, 6], 3, 4)).toBe(true);
+		expect(shapeAllowed(edges, [2, 6], 3, 5)).toBe(false);
+		expect(shapeAllowed(edges, [1, 2, 6], 4, 4)).toBe(false);
+		expect(shapeAllowed(edges, [2, 6], 4, 5)).toBe(false);
+		// k = 2, 4, 6: 4 against 4, 5 against 5, and 11, 12 or 13 terms in all.
+		expect(shapeAllowed(edges, [2, 4, 6], 4, 4)).toBe(false);
+		expect(shapeAllowed(edges, [1, 2, 4, 6], 5, 5)).toBe(false);
+		expect(shapeAllowed(edges, [2, 4, 6], 4, 5)).toBe(true);
+		expect(shapeAllowed(edges, [2, 4, 6], 5, 6)).toBe(false);
+		expect(shapeAllowed(edges, [1, 2, 4, 6], 6, 7)).toBe(false);
+		// Only for exactly these powers: a further power is a harder condition.
+		expect(shapeAllowed(edges, [2, 3, 6], 4, 5)).toBe(true);
+		expect(tooPlentiful([1, 3, 5], 4, 4)).toBe(true);
+		expect(tooPlentiful([3, 5], 3, 6)).toBe(true);
+		expect(tooPlentiful([3, 5], 3, 5)).toBe(false);
+		expect(tooPlentiful([1, 2, 3, 5], 4, 4)).toBe(false);
 	});
 });
 
@@ -67,19 +102,16 @@ describe('gridRows', () => {
 });
 
 describe('third powers', () => {
-	it('allows 2 against 3 or 4 terms and 3 against 3, without any category', () => {
+	it('allows 2 against 3 or 4 terms, without any category, and no longer 3 against 3', () => {
 		expect(shapeAllowed(edges, [2, 3], 2, 3)).toBe(true);
 		expect(shapeAllowed(edges, [2, 3], 2, 4)).toBe(true);
-		expect(shapeAllowed(edges, [2, 3], 3, 3)).toBe(true);
+		expect(shapeAllowed(edges, [2, 3], 3, 3)).toBe(false);
 		expect(shapeAllowed(edges, [2, 3], 2, 5)).toBe(false);
 		expect(shapeAllowed(edges, [1, 2, 3], 3, 4)).toBe(false);
 		// One term against several, and 2 against 2, cannot happen.
 		expect(shapeAllowed(edges, [2, 3], 1, 5)).toBe(false);
 		expect(shapeAllowed(edges, [2, 3], 2, 2)).toBe(false);
-		expect([...gridRows(edges, [2, 3])]).toEqual([
-			[2, [3, 4]],
-			[3, [3, 3]]
-		]);
+		expect([...gridRows(edges, [2, 3])]).toEqual([[2, [3, 4]]]);
 	});
 });
 
@@ -88,7 +120,8 @@ describe('tableAccepts', () => {
 		expect(tableAccepts(edges, [2, 3], 2, 3)).toBe(true);
 		expect(tableAccepts(edges, [1, 3], 2, 3)).toBe(false);
 		expect(tableAccepts(edges, [2, 4], 2, 3)).toBe(false);
-		expect(tableAccepts(edges, [2, 6], 3, 6)).toBe(true);
+		expect(tableAccepts(edges, [3, 6], 3, 7)).toBe(true);
+		expect(tableAccepts(edges, [2, 6], 3, 6)).toBe(false);
 		expect(tableAccepts(edges, [1, 6], 3, 5)).toBe(false);
 	});
 });

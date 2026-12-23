@@ -16,13 +16,22 @@ const edges = categoryEdges(
 
 describe('matchMultigrade', () => {
 	it('takes a multigrade whose numbers of terms have no category', () => {
-		// Holds for k = 1, 2, 4 and 6 (Chen Shuwen).
+		// Holds for k = 2, 4 and 6, and for k = 1 with signs.
+		const result = matchMultigrade(
+			'23^6 + 19^6 + 13^6 + 6^6 = 22^6 + 21^6 + 9^6 + 8^6 + 5^6',
+			edges
+		);
+		expect('match' in result && result.match.powers).toEqual([1, 2, 4, 6]);
+		expect('match' in result && result.match.exponents).toBe(',1s,2,4,6,');
+	});
+
+	it('refuses a shape that is too plentiful', () => {
+		// k = 1, 2, 4, 6 with 5 against 5 terms (Chen Shuwen).
 		const result = matchMultigrade(
 			'43^6 + 33^6 + 29^6 + 14^6 + 2^6 = 42^6 + 37^6 + 22^6 + 19^6 + 1^6',
 			edges
 		);
-		expect('match' in result && result.match.powers).toEqual([1, 2, 4, 6]);
-		expect('match' in result && result.match.exponents).toBe(',1,2,4,6,');
+		expect('reason' in result && result.reason).toMatch(/too plentiful/);
 	});
 
 	it('takes third powers up to 3 against 3 terms', () => {
@@ -40,6 +49,15 @@ describe('matchMultigrade', () => {
 		expect('reason' in result && result.reason).toMatch(
 			/more terms than the Multigrade page takes/
 		);
+	});
+
+	it('refuses a shape that has too many solutions', () => {
+		// k = 1, 3, 5 with 3 against 6 terms: 9 terms in all.
+		const result = matchMultigrade(
+			'36^5 + 25^5 + 19^5 = 33^5 + 32^5 + 7^5 + 4^5 + 3^5 + 1^5',
+			edges
+		);
+		expect('reason' in result && result.reason).toMatch(/too plentiful/);
 	});
 
 	it('reports what the verifier finds wrong', () => {

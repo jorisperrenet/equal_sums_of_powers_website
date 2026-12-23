@@ -13,14 +13,24 @@ export const load: PageServerLoad = async ({ params, platform, url }) => {
 	// The answer changes only with the power's own data, so it is kept under
 	// that power's version: the bar of powers on every page links here.
 	const cached = createQueryCache(platform, url.origin, power);
+	// The category with the most solutions comes first in the index of the
+	// categories that have any (migration 0092), so one row is read. A power
+	// without solutions has no entry there and is looked up among all its
+	// categories, as every power was before.
+	const order = 'submission_count DESC, left_count + right_count, left_count, id';
 	const category = await cached('landing', async () => ({
-		id: await db
-			.prepare(
-				`SELECT id FROM categories WHERE exponent = ?
-				 ORDER BY submission_count DESC, left_count + right_count, left_count, id LIMIT 1`
-			)
-			.bind(power)
-			.first<string>('id')
+		id:
+			(await db
+				.prepare(
+					`SELECT id FROM categories WHERE exponent = ? AND submission_count > 0
+					 ORDER BY ${order} LIMIT 1`
+				)
+				.bind(power)
+				.first<string>('id')) ??
+			(await db
+				.prepare(`SELECT id FROM categories WHERE exponent = ? ORDER BY ${order} LIMIT 1`)
+				.bind(power)
+				.first<string>('id'))
 	}));
 	if (!category.id) error(404, 'Not found');
 	redirect(308, `/${params.power}/${category.id}/`);

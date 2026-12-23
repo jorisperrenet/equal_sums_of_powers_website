@@ -28,6 +28,17 @@
 				.toSorted(byTitle)
 		})).filter((group) => group.notes.length || group.problems.length)
 	);
+	// The parameterizations per largest power, for the links to their list.
+	const familyPowers = $derived(
+		Object.entries(data.parameterizationPowers ?? {})
+			.map(([power, count]) => ({ power: Number(power), count }))
+			.sort((a, b) => a.power - b.power)
+	);
+	// A group of this page is one power; the last one is the ninth and higher.
+	const familiesOfGroup = (id: number) =>
+		familyPowers
+			.filter(({ power }) => (id === 9 ? power >= 9 : power === id))
+			.reduce((total, { count }) => total + count, 0);
 	const news = $derived(data.posts.filter((post) => post.kind === 'news'));
 	const problems = $derived(data.posts.filter((post) => post.kind === 'problem'));
 	const openCount = $derived(
@@ -73,6 +84,12 @@
 		{#each groups as group (group.id)}
 			<a href="#group-{group.id}" class="text-[#0645ad] hover:underline">{group.label}</a>
 		{/each}
+		{#if data.parameterizationCount}
+			<a
+				href={resolve('/research/parameterizations/')}
+				class="font-bold text-[#0645ad] hover:underline">Parameterizations</a
+			>
+		{/if}
 		<a href={resolve('/research/submit-problem/')} class="text-[#0645ad] hover:underline"
 			>Submit an open problem</a
 		>
@@ -92,6 +109,45 @@
 	</span>
 	<span class="site-button group-hover:bg-[#d8d8d2]">Open the table →</span>
 </a>
+
+{#if data.parameterizationCount}
+	<!-- The way to the parameterizations: the whole list, or the families of one power. -->
+	<section
+		class="mt-3 border border-[#888] bg-white px-4 py-3"
+		aria-labelledby="parameterizations-heading"
+	>
+		<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+			<div>
+				<h2 id="parameterizations-heading" class="font-serif text-xl font-bold">
+					<a href={resolve('/research/parameterizations/')} class="text-[#202020] hover:underline"
+						>Parameterizations</a
+					>
+				</h2>
+				<p class="text-sm leading-6 text-[#444]">
+					{data.parameterizationCount} infinite families of solutions: identities in free parameters and
+					on conics, Pell equations and elliptic curves, each with the categories it gives solutions of.
+				</p>
+			</div>
+			<a href={resolve('/research/parameterizations/')} class="site-button hover:bg-[#d8d8d2]"
+				>Open the list →</a
+			>
+		</div>
+		<p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
+			<span class="text-xs font-bold tracking-wider text-[#555] uppercase">By power</span>
+			{#each familyPowers as { power, count } (power)}
+				<a
+					href="{resolve('/research/parameterizations/')}#power-{power}"
+					class="border border-[#b9b9b4] px-2 py-0.5 text-[#0645ad] hover:bg-[#f2f2ee]"
+					>{power}<span class="ml-1 text-xs text-[#666]">{count}</span></a
+				>
+			{/each}
+			<a
+				href={resolve('/research/parameterizations/submit/')}
+				class="ml-2 text-[#0645ad] hover:underline">Add a parameterization</a
+			>
+		</p>
+	</section>
+{/if}
 
 {#if data.editor}
 	<section
@@ -145,6 +201,15 @@
 			>
 				{group.label}
 			</h2>
+			{#if familiesOfGroup(group.id)}
+				<p class="mt-2 text-sm">
+					<a
+						href="{resolve('/research/parameterizations/')}#power-{group.id}"
+						class="font-bold text-[#0645ad] hover:underline"
+						>{familiesOfGroup(group.id)} parameterizations for {group.label.toLowerCase()} →</a
+					>
+				</p>
+			{/if}
 			<div class="mt-3 grid gap-x-8 gap-y-5 md:grid-cols-2">
 				<div class="min-w-0">
 					<h3 class="text-xs font-bold tracking-wider text-[#555] uppercase">Notes</h3>

@@ -102,8 +102,13 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 			return { results: foldReferences(joined.results) };
 		}
 	);
-	// The same query and cache entry as the reference list of the pages.
-	const references = await cached('references', () =>
+	// The same query and cache entry as the reference list of the pages, kept
+	// under the version of the references (migration 0092).
+	const references = await createQueryCache(
+		platform,
+		url.origin,
+		'references'
+	)('references', () =>
 		db.prepare(`SELECT id, title, url FROM resources ORDER BY id ASC`).all<ResourceRow>()
 	);
 	const referenceById = new Map(references.results.map((reference) => [reference.id, reference]));

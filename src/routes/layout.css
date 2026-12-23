@@ -262,3 +262,197 @@ table.measuring-columns th,
 table.measuring-columns td {
 	white-space: nowrap !important;
 }
+/* On a narrow screen an identity stays on one line and scrolls sideways within
+   its own cell, whose width fitColumns sets, so that the other columns stay
+   where they are. */
+table.identity-scrolls td.identity {
+	padding-left: 0.5rem;
+}
+table.identity-scrolls .identity-line {
+	max-width: var(--identity-width, none);
+	overflow-x: auto;
+	overflow-y: hidden;
+	text-indent: 0;
+	white-space: nowrap;
+	scrollbar-width: thin;
+}
+table.identity-scrolls .identity-line wbr {
+	display: none;
+}
+table.measuring-columns .identity-line {
+	max-width: none !important;
+}
+
+/* Parameterizations (src/lib/components/Parameterizations.svelte). The grade of
+   a family is a small label; the two grades differ in frame as well as in
+   colour: a solid frame for a parametric family, a dashed one for a family on
+   an elliptic curve. */
+.family-grade {
+	display: inline-block;
+	margin: 0 0.4em;
+	padding: 0 0.45em;
+	font-size: 0.75rem;
+	line-height: 1.35rem;
+	white-space: nowrap;
+	color: #202020;
+}
+.family-grade.family {
+	border: 1px solid #1d6b3a;
+	background: #eaf4ec;
+}
+.family-grade.elliptic {
+	border: 1px dashed #7a4a00;
+	background: #fbf3e2;
+}
+/* A long identity scrolls sideways inside its entry instead of widening the page. */
+.family-text .katex-display {
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding-bottom: 2px;
+}
+.family-text > :first-child {
+	margin-top: 0;
+}
+/* What a family gives for the shape of the page, set off from its general text. */
+.family-here {
+	margin-bottom: 0.75rem;
+	padding: 0.4rem 0.75rem;
+	border-left: 3px solid #555;
+	background: #f5f5f2;
+}
+.family-here > :last-child {
+	margin-bottom: 0;
+}
+
+/* In the grid of a power, a cell with a known parameterization has a bar along
+   its lower edge: solid for a parametric family, dashed for an elliptic curve.
+   The bar is drawn inside the cell and leaves the count and the tint alone. */
+.category-matrix :is(a, span).family,
+.category-matrix :is(a, span).elliptic {
+	position: relative;
+}
+.category-matrix :is(a, span).family::before,
+.category-matrix :is(a, span).elliptic::before {
+	content: '';
+	position: absolute;
+	left: 1px;
+	right: 1px;
+	bottom: 1px;
+	border-bottom: 3px solid #1d6b3a;
+}
+.category-matrix :is(a, span).elliptic::before {
+	border-bottom: 3px dashed #7a4a00;
+}
+
+/* Numbers of terms without a category that have a parameterization: a cell
+   with a dashed frame and no count, which leads to the families. */
+.category-matrix td.families-only {
+	border: 1px dashed #999;
+}
+.category-matrix td.families-only a {
+	background: #f7f7f4;
+}
+
+/* The overview on the parameterizations page: what is known per power and
+   number of terms. Each state has a letter as well as a colour. */
+.bucket-grid {
+	border-collapse: separate;
+	border-spacing: 2px;
+	font-size: 0.8rem;
+	line-height: 1;
+}
+.bucket-grid th {
+	padding: 0 0.3rem;
+	font-weight: 400;
+	color: #555;
+	text-align: center;
+	white-space: nowrap;
+}
+.bucket-grid td {
+	width: 1.6rem;
+	height: 1.6rem;
+	padding: 0;
+	text-align: center;
+	font-weight: 700;
+}
+.bucket-grid td > * {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+}
+.bucket-grid td a:hover {
+	box-shadow: inset 0 0 0 2px #202020;
+}
+.bucket-grid td.current {
+	box-shadow: 0 0 0 2px #202020;
+}
+.bucket-grid td.family,
+.bucket-key.family {
+	background: #2f6fbd;
+	color: #fff;
+}
+.bucket-grid td.elliptic,
+.bucket-key.elliptic {
+	background: #1d6b3a;
+	color: #fff;
+}
+.bucket-grid td.family a,
+.bucket-grid td.elliptic a {
+	color: #fff;
+}
+.bucket-grid td.known,
+.bucket-key.known {
+	background: #e0b23a;
+	color: #202020;
+}
+.bucket-grid td.none,
+.bucket-key.none {
+	background: #e9a79a;
+	color: #202020;
+}
+.bucket-grid td.excluded,
+.bucket-key.excluded {
+	background: #b9b9b4;
+	color: #202020;
+}
+.bucket-key {
+	display: inline-block;
+	width: 1.2rem;
+	margin-right: 0.25rem;
+	text-align: center;
+	font-weight: 700;
+	line-height: 1.2rem;
+}
+/* A cell whose family follows by splitting a term of a recorded one: the tint of
+   its grade, hatched, with a small letter. */
+.bucket-grid td.family.derived,
+.bucket-key.family.derived {
+	background: repeating-linear-gradient(135deg, #c9dbf1 0 4px, #e8eff8 4px 8px);
+	color: #1c4f91;
+}
+.bucket-grid td.elliptic.derived,
+.bucket-key.elliptic.derived {
+	background: repeating-linear-gradient(135deg, #cfe6d5 0 4px, #eaf4ec 4px 8px);
+	color: #1d6b3a;
+}
+.bucket-grid td.derived a {
+	color: inherit;
+}
+.bucket-grid td.known.derived,
+.bucket-key.known.derived {
+	background: repeating-linear-gradient(135deg, #f3dfa6 0 4px, #fbf3e2 4px 8px);
+	color: #7a5d12;
+}
+
+/* A shape written like a formula without typesetting it: (5, 1, 5) or
+   ((k = 1, 2, 4), 3, 3), in the font of the formulas beside it. */
+.shape-math {
+	font-family: KaTeX_Main, 'Times New Roman', Times, serif;
+	font-size: 1.08em;
+	white-space: nowrap;
+}
+.shape-math i {
+	font-family: KaTeX_Math, 'Times New Roman', Times, serif;
+}

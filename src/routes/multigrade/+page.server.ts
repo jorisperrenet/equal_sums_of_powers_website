@@ -5,7 +5,9 @@ import { contributorNames } from '$lib/server/contributors';
 import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
 import { parseAlso } from '$lib/multigrade';
-import { categoryEdges, gridRows } from '$lib/multigrade-limits';
+import { categoryEdges, gridRows, shapeAllowed } from '$lib/multigrade-limits';
+import { familiesForPowers, gradesForPowers } from '$lib/server/parameterizations';
+import type { Family, Grade } from '$lib/parameterization';
 
 // The Multigrade page: every solution that holds for more than one power. It
 // reads two stores: the solutions of the categories that also hold for a lower
@@ -13,11 +15,25 @@ import { categoryEdges, gridRows } from '$lib/multigrade-limits';
 // terms have no category (the multigrades table, migration 0080).
 
 const PAGE_SIZE = 200;
+// The lists of powers to typeset for a cell of the grid: those its solutions
+// really hold for, or the picked powers when it has none or too many to read.
+const writtenSets = (cell: { sets: Set<string> } | undefined, picked: number[]) =>
+	cell && cell.sets.size >= 1 && cell.sets.size <= 3 ? [...cell.sets].sort() : [picked.join(',')];
 const MAX_POWER = 20;
 
 // One group of solutions that share their largest power, their numbers of
 // terms and the powers they hold for.
-type Group = { top: number; a: number; b: number; powers: number[]; count: number };
+// `written` is the list of powers as it is typeset: a power that holds only
+// with signs on some terms is written ±j, so k = ±1, 2, 4, 6 is told apart
+// from k = 1, 2, 4, 6.
+type Group = {
+	top: number;
+	a: number;
+	b: number;
+	powers: number[];
+	written: string;
+	count: number;
+};
 
 type Row = {
 	id: string;
@@ -51,9 +67,15 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const picked = pickedPowers(url.searchParams.get('k'));
 	const shapeMatch = (url.searchParams.get('shape') ?? '').match(/^(\d{1,2}),(\d{1,2})$/);
 	const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
+	// ?order=largest lists the rows from the largest term down: the same index
+	// read backwards, so the end of a long list costs no more than its start.
+	const largestFirst = url.searchParams.get('order') === 'largest';
+	const direction = largestFirst ? 'DESC' : 'ASC';
 	const empty = {
 		picked,
 		shape: null as [number, number] | null,
+		parameterizations: [] as Family[],
+		gridGrades: {} as Record<string, Grade>,
 		powers: [] as { exponent: number; path: string; total: number }[],
 		counts: [] as { power: number; count: number }[],
 		grid: [] as {
@@ -62,12 +84,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		}[],
 		// The typeset equation for the picked powers and the selected shape.
 		readout: '',
+		heading: '',
 		columns: [] as number[],
 		rows: [] as (Row & {
 			path: string | null;
 			resources: { id: number; number: number; title: string; role: 'tool' | 'source' }[];
 		})[],
 		total: 0,
+		largestFirst,
 		page,
 		pageSize: PAGE_SIZE
 	};
@@ -100,18 +124,28 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	);
 
 	// Every multigrade, grouped: a few hundred groups instead of thousands of
-	// rows. Read from the rows of "any power" in the index (migration 0081),
-	// which hold everything the grouping needs.
+	// rows. The counts are kept in multigrade_groups (migration 0088); before
+	// that migration they are counted from the rows of "any power" in the index
+	// (migration 0081).
+	type Grouped = { top: number; a: number; b: number; also: string; count: number };
 	const grouped = (
 		await cached('multigrade-groups', () =>
 			db
 				.prepare(
-					`SELECT exponent AS top, left_count AS a, right_count AS b, powers AS also,
-					        COUNT(*) AS count
-					 FROM multigrade_powers WHERE power = 0
-					 GROUP BY exponent, left_count, right_count, powers`
+					`SELECT exponent AS top, left_count AS a, right_count AS b, powers AS also, count
+					 FROM multigrade_groups`
 				)
-				.all<{ top: number; a: number; b: number; also: string; count: number }>()
+				.all<Grouped>()
+				.catch(() =>
+					db
+						.prepare(
+							`SELECT exponent AS top, left_count AS a, right_count AS b, powers AS also,
+							        COUNT(*) AS count
+							 FROM multigrade_powers WHERE power = 0
+							 GROUP BY exponent, left_count, right_count, powers`
+						)
+						.all<Grouped>()
+				)
 		)
 	).results;
 	const groups: Group[] = grouped.map(({ top, a, b, also, count }) => ({
@@ -119,7 +153,24 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		a,
 		b,
 		count,
-		powers: [...new Set([...parseAlso(also).map((entry) => entry.exponent), top])]
+		// A pick of a power finds the solutions that hold for it as written. One
+		// that holds for it only with signs is another system, ((k=±1,2,4,6), 4, 4)
+		// and not ((k=1,2,4,6), 4, 4): it is listed under its other powers, with
+		// the signed one named in its row.
+		powers: [
+			...new Set([
+				...parseAlso(also)
+					.filter((entry) => !entry.signed)
+					.map((entry) => entry.exponent),
+				top
+			])
+		],
+		written: [
+			...parseAlso(also)
+				.filter((entry) => entry.exponent !== top)
+				.map((entry) => `${entry.signed ? '\\pm' : ''}${entry.exponent}`),
+			top
+		].join(',')
 	}));
 
 	const holds = (group: Group, wanted: number[]) =>
@@ -141,7 +192,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		const key = `${group.a},${group.b}`;
 		const entry = perShape.get(key) ?? { count: 0, sets: new Set<string>() };
 		entry.count += group.count;
-		entry.sets.add([...group.powers].sort((left, right) => left - right).join(', '));
+		entry.sets.add(group.written);
 		perShape.set(key, entry);
 	}
 	const cellsOf = new Map<number, Map<number, Cell>>();
@@ -153,11 +204,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	};
 	if (picked.length >= 2) {
 		for (const [a, [from, to]] of gridRows(edges, picked)) {
-			for (let b = from; b <= to; b += 1) put(a, b, true);
+			for (let b = from; b <= to; b += 1) {
+				if (shapeAllowed(edges, picked, a, b)) put(a, b, true);
+			}
 		}
 		for (const key of perShape.keys()) {
 			const [a, b] = key.split(',').map(Number);
-			if (!cellsOf.get(a)?.has(b)) put(a, b, false);
+			if (!cellsOf.get(a)?.has(b)) put(a, b, shapeAllowed(edges, picked, a, b));
 		}
 	}
 	const drawnRows = [...cellsOf.keys()];
@@ -177,8 +230,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 				(_, index) => Math.min(...allColumns) + index
 			)
 		: [];
+	// Any cell of the grid can be selected, one without a solution too: its
+	// equation and the families known for it are shown all the same.
 	const shape: [number, number] | null =
-		shapeMatch && perShape.has(`${Number(shapeMatch[1])},${Number(shapeMatch[2])}`)
+		shapeMatch && cellsOf.get(Number(shapeMatch[1]))?.has(Number(shapeMatch[2]))
 			? [Number(shapeMatch[1]), Number(shapeMatch[2])]
 			: null;
 	const listed = shape
@@ -186,7 +241,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		: matching;
 	const total = sum(listed);
 
-	// The rows of this page, smallest first. The index (migration 0081) has one
+	// The rows of this page, smallest first unless asked otherwise. The index (migration 0081) has one
 	// row per multigrade and power, in order of size, so the page is read from
 	// the rows of one power, the picked one with the fewest solutions, and the
 	// other picked powers are checked on those rows. The picked powers and the
@@ -196,20 +251,20 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		? picked.reduce((best, power) => (holding(power) < holding(best) ? power : best))
 		: 0;
 	const conditions = [
-		...picked
-			.filter((power) => power !== lead)
-			.map((power) => `(powers LIKE '%,${power},%' OR powers LIKE '%,${power}s,%')`),
+		// The lead power too: the index also has a row for a power that holds
+		// only with signs.
+		...picked.map((power) => `powers LIKE '%,${power},%'`),
 		...(shape ? [`left_count = ${shape[0]}`, `right_count = ${shape[1]}`] : [])
 	];
 	const rows = await cached(
-		`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
+		`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${largestFirst ? 'largest:' : ''}${page}`,
 		async () => {
 			const listed = (
 				await db
 					.prepare(
 						`SELECT id, source, exponent, left_count, right_count FROM multigrade_powers
 						 WHERE power = ${lead} ${conditions.map((condition) => `AND ${condition}`).join(' ')}
-						 ORDER BY max_term ASC, discovered_at ASC, id ASC
+						 ORDER BY max_term ${direction}, discovered_at ${direction}, id ${direction}
 						 LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
 					)
 					.all<{
@@ -284,7 +339,11 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		async () => {
 			const byRow: Record<string, RowReference[]> = {};
 			if (!ownIds.length) return byRow;
-			const all = await cached('reference-ids', () =>
+			const all = await createQueryCache(
+				platform,
+				url.origin,
+				'references'
+			)('reference-ids', () =>
 				db.prepare('SELECT id FROM resources ORDER BY id ASC').all<{ id: number }>()
 			);
 			const numbers = new Map(all.results.map((reference, index) => [reference.id, index + 1]));
@@ -310,12 +369,49 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	return {
 		...empty,
 		shape,
+		// The infinite families that hold for all the picked powers (migration 0089).
+		parameterizations:
+			picked.length >= 2
+				? await createQueryCache(
+						platform,
+						url.origin,
+						'research'
+					)(`parameterizations/${picked.join('.')}:${shape?.join('.') ?? ''}`, () =>
+						familiesForPowers(db, platform?.ctx, picked, shape)
+					)
+				: [],
+		// Which numbers of terms have such a family, for the grid.
+		gridGrades:
+			picked.length >= 2
+				? await createQueryCache(
+						platform,
+						url.origin,
+						'research'
+					)(`parameterization-grades/${picked.join('.')}`, () => gradesForPowers(db, picked))
+				: ({} as Record<string, Grade>),
 		powers,
 		counts,
 		grid,
 		readout:
 			picked.length >= 2
-				? katex.renderToString(multigradeEquationTex(shape, [picked.join(',')]))
+				? katex.renderToString(
+						multigradeEquationTex(
+							shape,
+							writtenSets(shape ? perShape.get(shape.join(',')) : undefined, picked)
+						)
+					)
+				: '',
+		// The heading of the page, like that of a category: the shape as
+		// ((k=1,2,3), 4, 4) and then the equation, with the powers as picked: every
+		// solution listed holds for each of them as written.
+		heading:
+			picked.length >= 2
+				? (() => {
+						const powers = picked.join(',');
+						const label = shape ? `((k=${powers}),\\,${shape[0]},\\,${shape[1]})` : `(k=${powers})`;
+						const equation = multigradeEquationTex(shape, [picked.join(',')]).split(',\\quad ')[0];
+						return katex.renderToString(`${label}\\quad ${equation}`);
+					})()
 				: '',
 		columns,
 		rows: rows.map((row) => ({

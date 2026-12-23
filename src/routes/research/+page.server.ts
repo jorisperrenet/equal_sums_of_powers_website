@@ -1,4 +1,6 @@
 import type { PageServerLoad } from './$types';
+import type { D1Database } from '@cloudflare/workers-types';
+import { createQueryCache } from '$lib/server/cache';
 import { titleText } from '$lib/markdown';
 import { summaryOf } from '$lib/server/rendering';
 import { currentEditor, type Kind } from '$lib/server/research';
@@ -43,13 +45,45 @@ function groupOf(exponents: number[], title: string): number {
 	return exponent >= 9 ? 9 : exponent;
 }
 
-export const load: PageServerLoad = async ({ platform, cookies, locals }) => {
+// How many parameterizations there are, in all and per largest power, for the
+// links to their list: one read of the shapes of the visible families.
+async function familyCounts(db: D1Database, visible: string) {
+	const shapes = await db
+		.prepare(
+			`SELECT s.post_id, s.powers FROM parameterization_shapes s
+			 JOIN posts p ON p.id = s.post_id WHERE ${visible}`
+		)
+		.all<{ post_id: number; powers: string }>()
+		.then(
+			(rows) => rows.results,
+			// Before migration 0089 there are none.
+			() => []
+		);
+	const largest = new Map<number, number>();
+	for (const shape of shapes) {
+		const power = Math.max(
+			...shape.powers
+				.split(',')
+				.filter(Boolean)
+				.map((power) => Number.parseInt(power, 10))
+		);
+		largest.set(shape.post_id, Math.max(largest.get(shape.post_id) ?? 0, power));
+	}
+	const powers: Record<number, number> = {};
+	for (const power of largest.values()) powers[power] = (powers[power] ?? 0) + 1;
+	return { count: largest.size, powers };
+}
+
+export const load: PageServerLoad = async ({ platform, cookies, locals, url }) => {
 	const db = platform?.env.DB;
 	if (!db) return { posts: [] };
 	const editor = await currentEditor(db, cookies);
 	// Editors also see drafts and pending submissions.
 	const visible = editor ? '1 = 1' : "p.state = 'published'";
-	const [posts, links] = await Promise.all([
+	// Parameterizations are research pages too (migration 0089), but they have
+	// their own list, /research/parameterizations/, so they are left out here;
+	// before that migration the table is missing and nothing is left out.
+	const listPosts = (withoutFamilies: boolean) =>
 		db
 			.prepare(
 				`SELECT p.id, p.slug, p.kind, p.state, p.problem_status, p.submitted_by, p.published_at,
@@ -60,16 +94,28 @@ export const load: PageServerLoad = async ({ platform, cookies, locals }) => {
 				        instr(r.body, '## Open questions') > 0 AS has_open_index
 				 FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
 				 WHERE ${visible}
+				   ${withoutFamilies ? 'AND p.id NOT IN (SELECT post_id FROM post_parameterizations)' : ''}
 				 ORDER BY COALESCE(p.published_at, p.created_at) DESC
 				 LIMIT 500`
 			)
-			.all<ListRow>(),
+			.all<ListRow>();
+	const [posts, links, families] = await Promise.all([
+		listPosts(true).catch(() => listPosts(false)),
 		db
 			.prepare(
 				`SELECT pc.post_id, c.exponent
 				 FROM post_categories pc JOIN categories c ON c.id = pc.category_id`
 			)
-			.all<{ post_id: number; exponent: number }>()
+			.all<{ post_id: number; exponent: number }>(),
+		// For visitors the counts are kept with the other results that change
+		// only with the research pages; an editor reads them live.
+		editor
+			? familyCounts(db, visible)
+			: createQueryCache(
+					platform,
+					url.origin,
+					'research'
+				)('parameterization-counts', () => familyCounts(db, visible))
 	]);
 
 	const exponentsOf = new Map<number, number[]>();
@@ -85,6 +131,8 @@ export const load: PageServerLoad = async ({ platform, cookies, locals }) => {
 	locals.researchHtml = typeset;
 
 	return {
+		parameterizationCount: families.count,
+		parameterizationPowers: families.powers,
 		posts: posts.results.map((post) => {
 			const plain = titleText(post.title);
 			const { titleHtml, excerptHtml } = summaryOf(db, platform?.ctx, post);

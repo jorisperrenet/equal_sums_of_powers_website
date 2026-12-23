@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { formatDate } from '$lib/dates';
 	import { resolve } from '$app/paths';
+	import { GRADE_ABOUT, GRADE_LABEL, shapeHtml } from '$lib/parameterization';
 
 	let { data, form } = $props();
 
@@ -114,7 +115,13 @@
 <p class="text-sm">
 	<a href={resolve('/research/')} class="text-[#0645ad] hover:underline">Research</a>
 	<span class="text-[#777]">›</span>
-	{data.kindLabel}
+	{#if data.parameterization}
+		<a href={resolve('/research/parameterizations/')} class="text-[#0645ad] hover:underline"
+			>Parameterizations</a
+		>
+	{:else}
+		{data.kindLabel}
+	{/if}
 </p>
 
 {#if data.post.state !== 'published'}
@@ -156,6 +163,37 @@
 			>
 		{/each}
 	</p>
+	{#if data.parameterization}
+		<!-- A parameterization: its kind, and where it lands with one solution each. -->
+		<p class="mt-1 text-sm leading-6 text-[#444]">
+			<span class={['family-grade', data.parameterization.grade]} style="margin-left: 0"
+				>{GRADE_LABEL[data.parameterization.grade]}</span
+			>
+			{GRADE_ABOUT[data.parameterization.grade]}
+		</p>
+		<div class="mt-2 text-sm leading-6">
+			<p class="font-bold">Gives infinitely many solutions of</p>
+			<ul class="mt-1 list-disc space-y-1 pl-5">
+				{#each data.parameterization.shapes as shape (`${shape.powers}|${shape.left}|${shape.right}`)}
+					<li>
+						{@html shapeHtml(shape)}{#each shape.categories as category (category.id)}
+							·
+							<a href={resolve(category.path as '/')} class="text-[#0645ad] hover:underline"
+								>category page</a
+							>{/each}{#if shape.exampleLeft.length}:
+							<span class="font-mono text-[0.8rem] break-words"
+								>{shape.exampleLeft.join(', ')} | {shape.exampleRight.join(', ')}</span
+							>{/if}
+						{#if shape.noteHtml}
+							<div class="prose-research family-text family-here mt-1">
+								{@html shape.noteHtml}
+							</div>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
 </div>
 
 <!-- Headings and page text are HTML from the server-side renderer, which escapes user text. -->
@@ -342,6 +380,15 @@
 						>Edit this page</a
 					>
 				</p>
+				{#if data.post.kind === 'note'}
+					<p>
+						<a
+							href="{resolve(`/research/${slug}/`)}shapes/"
+							class="text-sm text-[#0645ad] hover:underline"
+							>{data.parameterization ? 'Edit grade and shapes' : 'Make this a parameterization'}</a
+						>
+					</p>
+				{/if}
 				<form method="POST" action="?/state" class="flex flex-wrap gap-2">
 					{#if data.post.state !== 'published'}
 						<button

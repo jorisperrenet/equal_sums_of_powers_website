@@ -32,6 +32,19 @@ export const CATEGORY_CONDITIONS: Record<string, CategoryCondition> = {
 	}
 };
 
+// Closed categories: each holds the solutions it has and takes no more. The
+// four below hold the one smallest known solution of numbers of terms that the
+// site otherwise has no category for (migration 0093); with terms that small
+// they would fill with solutions that say nothing new.
+export const CLOSED_CATEGORIES = new Set(['9-7-8', '10-8-9', '11-7-11', '11-9-10']);
+
+// What a submission to a closed category is told, or null for an open one.
+export function closedCategory(categoryId: string): string | null {
+	return CLOSED_CATEGORIES.has(categoryId)
+		? 'This category is closed: it records the smallest known solution only and accepts no further solutions.'
+		: null;
+}
+
 export function categoryCondition(categoryId: string): CategoryCondition | undefined {
 	return CATEGORY_CONDITIONS[categoryId];
 }

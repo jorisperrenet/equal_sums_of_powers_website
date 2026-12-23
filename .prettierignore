@@ -8,3 +8,6 @@ bun.lockb
 
 # Miscellaneous
 /static/
+
+# Written by scripts/describe-database.mjs
+/database/

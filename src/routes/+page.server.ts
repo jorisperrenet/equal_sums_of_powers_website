@@ -17,7 +17,7 @@ import { matchMultigrade } from '$lib/server/multigrade-submission';
 import { categoryEdges } from '$lib/multigrade-limits';
 import { loadPowers, powerOfCategory } from '$lib/server/power-version';
 import { validateHttpUrl, validateUsername } from '$lib/server/validation';
-import { loadSearchClaims } from '$lib/server/search-claims';
+import { loadCategoryClaims } from '$lib/server/search-claims';
 import {
 	REFERENCE_LINK_ORDER,
 	foldReferences,
@@ -25,9 +25,19 @@ import {
 	type RowReferences
 } from '$lib/row-references';
 import { loadPostsForCategory } from '$lib/server/research';
+import {
+	derivedFamilyForCategory,
+	ownShapesForPower,
+	loadStepRows,
+	familiesForCategory,
+	gradesWithDerivedForPower,
+	type DerivedFamily
+} from '$lib/server/parameterizations';
+import type { Family } from '$lib/parameterization';
 import { AUTO_CATEGORY } from '$lib/auto-category';
 import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 import { matchCategories, shapeOf, type CategoryMatch } from '$lib/server/auto-category';
+import { bookkeepingIsDeferrable, deferredBookkeeping } from '$lib/server/bookkeeping';
 import { parseAndVerify, type CategoryShape } from '$lib/server/equations';
 import { alsoExponents, isAlsoToken, serializeAlso } from '$lib/multigrade';
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
@@ -183,12 +193,30 @@ async function getCategories(db: D1Database, power?: number | null) {
 		.prepare(
 			`SELECT c.id, c.exponent, c.left_count, c.right_count,
 			 c.format, c.notation, c.note, c.submission_count
-			 FROM categories c ${power ? `WHERE c.exponent = ${power}` : ''}
-			 ORDER BY (c.left_count + c.right_count) ASC, c.exponent DESC, c.left_count DESC`
+			 FROM categories c ${power ? `WHERE c.exponent = ${power}` : ''}`
 		)
 		.all<CategoryRow>();
-	return result.results;
+	// Sorted here and not by the database, which has no index in this order and
+	// would count every row a second time for sorting it: fewest terms first,
+	// then the larger power, then the longer left side.
+	return result.results.sort(
+		(one, other) =>
+			one.left_count + one.right_count - (other.left_count + other.right_count) ||
+			other.exponent - one.exponent ||
+			other.left_count - one.left_count
+	);
 }
+
+// Numbers of terms without a category, opened from the grid of a power with
+// ?shape=4,5: the page then shows the parameterizations known for them in the
+// place of a category's table. Nothing can be sent in for such a shape.
+type ViewedShape = {
+	left: number;
+	right: number;
+	label: string;
+	equation: string;
+	families: Family[];
+};
 
 export const load: PageServerLoad = async ({ platform, url }) => {
 	const pageSize = 200;
@@ -205,6 +233,11 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			submissions: [],
 			coverage: null,
 			researchPosts: [],
+			parameterizations: [] as Family[],
+			gridGrades: {} as Record<string, string>,
+			familyShapes: {} as Record<string, string>,
+			viewedShape: null as ViewedShape | null,
+			derivedFamily: null as DerivedFamily | null,
 			recentResults: [],
 			references: [],
 			targetCoverage: [],
@@ -258,6 +291,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const requestedSort = url.searchParams.get('sort');
 	const sort =
 		requestedSort === 'date' ? 'date' : selectedCategoryRow?.format === 'target' ? 'n' : 'highest';
+	// ?order=reverse lists the rows of the chosen order from their other end: the
+	// same index read backwards, so the end of a long table is one click away.
+	const requestedOrder = url.searchParams.get('order');
+	const reversed = requestedOrder === 'reverse';
 	// The elliptic-curve families of (4, 1, 4), one row per k, read through the
 	// partial index of migration 0030 so they never touch the rest of the category.
 	const families =
@@ -360,6 +397,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		if (familyFilter) normalized.set('k', familyFilter);
 		if (alsoParameter) normalized.set('also', alsoParameter);
 		if (requestedSort === 'date') normalized.set('sort', 'date');
+		if (reversed) normalized.set('order', 'reverse');
 		if (page > 1) normalized.set('page', String(page));
 		// The comma of ?also=1,3 stays readable.
 		const normalizedUrl = `${canonicalPath}${normalized.size ? `?${normalized.toString().replaceAll('%2C', ',')}` : ''}`;
@@ -372,6 +410,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			legacyCategory ||
 			url.pathname !== canonicalPath ||
 			invalidSort ||
+			(requestedOrder !== null && !reversed) ||
 			invalidPage ||
 			invalidFamily ||
 			invalidAlso ||
@@ -387,12 +426,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// canonical timestamps are maintained by triggers (migration 0023). The
 	// page is selected from the bare table first so that joins run only for the
 	// rows shown.
+	const [up, down] = reversed ? ['DESC', 'ASC'] : ['ASC', 'DESC'];
 	const submissionOrder = (prefix: string) =>
 		sort === 'n'
-			? `CAST(json_extract(${prefix}right_terms, '$[0]') AS INTEGER) ASC, ${prefix}max_term ASC, ${prefix}discovered_at ASC, ${prefix}id ASC`
+			? `CAST(json_extract(${prefix}right_terms, '$[0]') AS INTEGER) ${up}, ${prefix}max_term ${up}, ${prefix}discovered_at ${up}, ${prefix}id ${up}`
 			: sort === 'highest'
-				? `${prefix}max_term ASC, ${prefix}discovered_at ASC, ${prefix}id ASC`
-				: `${prefix}discovered_at DESC, ${prefix}id DESC`;
+				? `${prefix}max_term ${up}, ${prefix}discovered_at ${up}, ${prefix}id ${up}`
+				: `${prefix}discovered_at ${down}, ${prefix}id ${down}`;
 	// Pages after the first of any other table start from a cached list of each
 	// page's first sort key, so a deep page seeks straight to its rows instead of stepping over
 	// every earlier one with OFFSET. Building the list reads the category's
@@ -439,7 +479,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// holds: the rows before a page are whole runs of smaller N plus part of
 	// one run. So a page is found by seeking to that N and stepping over the
 	// part, without reading the rows of the pages before it.
-	const byCoverage = selectedCategoryRow?.format === 'target' && sort === 'n' && !filterKey;
+	const inOrderOfN = selectedCategoryRow?.format === 'target' && sort === 'n' && !filterKey;
+	const byCoverage = inOrderOfN && !reversed;
 	const rowsBeforeN = (n: number) =>
 		targetCoverage.results.reduce(
 			(sum, row) => (row.n < n ? sum + Number(row.solution_count) : sum),
@@ -475,7 +516,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	if (jump !== null && selectedCategoryRow?.format === 'target' && requested) {
 		const target = /^\d{1,4}$/.test(jump) ? Number(jump) : null;
 		let jumpPage = 1;
-		if (target !== null && byCoverage) {
+		if (target !== null && inOrderOfN) {
 			// The rows of N begin right after all rows of smaller N.
 			jumpPage = Math.floor(rowsBeforeN(target) / pageSize) + 1;
 		}
@@ -486,7 +527,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	}
 	const loadPage = async () => {
 		const seek = page > 1 && byCoverage ? coverageStart(page) : null;
-		const start = page > 1 && !seek ? (await pageStarts())[page - 1] : undefined;
+		// In reverse order the pages near the start are the ones read (the far end
+		// is the start of the usual order), so they step over the rows before
+		// them and need no list of page starts of their own.
+		const start = page > 1 && !seek && !reversed ? (await pageStarts())[page - 1] : undefined;
 		const [selection, bindings] = seek
 			? [
 					`AND ${leadingKey} >= ? ORDER BY ${submissionOrder('')} LIMIT ? OFFSET ?`,
@@ -527,7 +571,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// The recent-results view never renders the leaderboard table.
 	const submissions = showRecent
 		? { results: [] as SubmissionRow[] }
-		: await cached(`table/${selectedCategory}/${sort}/${page}${filterKey}`, loadPage);
+		: await cached(
+				`table/${selectedCategory}/${sort}${reversed ? '/reverse' : ''}/${page}${filterKey}`,
+				loadPage
+			);
 	const recentResults = showRecent
 		? await cached('home/recent', async () => {
 				const joined = await db
@@ -555,8 +602,12 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const coverage = showRecent
 		? null
 		: await (async () => {
-				const claims = await cached('home/search-claims', () => loadSearchClaims(db));
-				const own = claims.results.filter((claim) => claim.category_id === selectedCategory);
+				// Only this category's claims; a claim raises its power's version.
+				const own = (
+					await cached(`search-claims/${selectedCategory}`, () =>
+						loadCategoryClaims(db, selectedCategory)
+					)
+				).results;
 				if (!own.length) return null;
 				const best = own
 					.filter(
@@ -572,7 +623,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			})();
 	// Only the references page shows citation counts; here the list feeds the
 	// reference numbering and the datalist, so the counting subqueries are skipped.
-	const references = await cached('references', () =>
+	// The list is the same for every power and changes only with the references,
+	// so it is kept under their own version (migration 0092), not this power's.
+	const references = await createQueryCache(
+		platform,
+		url.origin,
+		'references'
+	)('references', () =>
 		db.prepare(`SELECT id, title, url FROM resources ORDER BY id ASC`).all<ResourceRow>()
 	);
 	// One entry per power for the bar of powers. Its tab leads to the address of
@@ -617,6 +674,12 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					}, each on an elliptic curve with infinitely many solutions.`
 			: `Explore ${total} machine-verified equal sums of like powers, near misses, and integer-target solutions with complete equations, methods, and documented search bounds.`;
 
+	// The rows the steps between families start from, for all powers at once and
+	// shared by every category page (src/lib/server/parameterizations.ts). Read
+	// only when one of the two results below is missing from the cache.
+	const researchCached = createQueryCache(platform, url.origin, 'research');
+	const stepRows = () => researchCached('parameterization-steps', () => loadStepRows(db));
+
 	return {
 		// Only the categories of the power being read travel to the page: the site
 		// has close to two thousand, and the selector shows one power at a time.
@@ -636,6 +699,77 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					url.origin,
 					'research'
 				)(`category-posts/${selectedCategory}`, () => loadPostsForCategory(db, selectedCategory)),
+		// The infinite families known for this category (migration 0089), and for
+		// the grid which numbers of terms of this power have one.
+		parameterizations:
+			!showRecent && selectedCategoryRow?.format === 'equality'
+				? await createQueryCache(
+						platform,
+						url.origin,
+						'research'
+					)(`parameterizations/${selectedCategory}`, () =>
+						familiesForCategory(db, platform?.ctx, selectedCategoryRow)
+					)
+				: ([] as Family[]),
+		// Both change with the research pages, like the posts of the category above.
+		gridGrades:
+			!showRecent && power
+				? await createQueryCache(
+						platform,
+						url.origin,
+						'research'
+					)(`parameterization-grades/${power}`, async () =>
+						gradesWithDerivedForPower(db, power, await stepRows())
+					)
+				: ({} as Record<string, string>),
+		// The numbers of terms with a family for this power alone: cells of the
+		// grid even without a category.
+		familyShapes:
+			!showRecent && power
+				? await researchCached(`parameterization-own-shapes/${power}`, () =>
+						ownShapesForPower(db, power)
+					)
+				: ({} as Record<string, string>),
+		viewedShape: await (async (): Promise<ViewedShape | null> => {
+			const asked = /^(\d{1,2}),(\d{1,2})$/.exec(url.searchParams.get('shape') ?? '');
+			if (!asked || showRecent || !power) return null;
+			const [left, right] = [Number(asked[1]), Number(asked[2])].sort((a, b) => a - b);
+			if (left < 1 || right > 60) return null;
+			if (
+				categories.some(
+					(category) =>
+						category.format === 'equality' &&
+						category.exponent === power &&
+						category.left_count === left &&
+						category.right_count === right
+				)
+			)
+				return null;
+			const shape = { exponent: power, left_count: left, right_count: right };
+			const families = await researchCached(`parameterizations/${power}-${left}-${right}`, () =>
+				familiesForCategory(db, platform?.ctx, shape)
+			);
+			if (!families.length) return null;
+			return {
+				left,
+				right,
+				label: katex.renderToString(categoryLabelTex(shape)),
+				equation: katex.renderToString(categoryEquationTex(shape)),
+				families
+			};
+		})(),
+		// A family that follows from a recorded one, shown when the category has
+		// none of its own.
+		derivedFamily:
+			!showRecent && selectedCategoryRow?.format === 'equality'
+				? await createQueryCache(
+						platform,
+						url.origin,
+						'research'
+					)(`parameterization-derived/${selectedCategory}`, async () =>
+						derivedFamilyForCategory(db, selectedCategoryRow, await stepRows())
+					)
+				: null,
 		recentResults: recentResults.results,
 		references: references.results,
 		targetCoverage: targetCoverage.results,
@@ -655,6 +789,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					}
 				: null,
 		sort,
+		reversed,
 		showRecent,
 		notationFormulas,
 		page,
@@ -1132,6 +1267,31 @@ export const actions: Actions = {
 							.bind(multigradeId, resultToolUrl)
 					);
 				}
+			}
+			// The counters and versions the new rows move are written once for the
+			// whole batch, between a statement that makes the per-row triggers skip
+			// and one that lets them count again (migration 0088).
+			if (await bookkeepingIsDeferrable(db)) {
+				const { before, after } = deferredBookkeeping(
+					db,
+					newResults.map((verified) => ({
+						categoryId: verified.category.id,
+						exponent: verified.category.exponent,
+						leftCount: verified.category.left_count,
+						rightCount: verified.category.right_count,
+						format: verified.category.format,
+						rightTerms: verified.serializedRight,
+						alsoExponents: verified.alsoExponents
+					})),
+					newMultigrades.map((result) => ({
+						exponent: result.exponent,
+						leftCount: result.leftCount,
+						rightCount: result.rightCount,
+						exponents: result.exponents
+					}))
+				);
+				statements.unshift(...before);
+				statements.push(...after);
 			}
 			await db.batch(statements);
 		} catch (error) {

@@ -1,7 +1,7 @@
 import { parseAndVerify, type ParsedEquation } from './equations';
 import { shapeOf } from './auto-category';
 import { alsoExponents, alsoToken } from '$lib/multigrade';
-import { tableAccepts, type CategoryEdges } from '$lib/multigrade-limits';
+import { tableAccepts, tooPlentiful, type CategoryEdges } from '$lib/multigrade-limits';
 
 // A contributed equation that fits no category may still belong on the
 // Multigrade page: when it also holds for lower powers and its numbers of terms
@@ -44,6 +44,11 @@ export function matchMultigrade(
 	const also = alsoExponents(verified.left, verified.right, exponent);
 	const powers = [...also.map((entry) => entry.exponent), exponent];
 	if (powers.filter((power) => power > 1).length < 2) return { reason: null };
+	if (tooPlentiful(powers, verified.left.length, verified.right.length)) {
+		return {
+			reason: `No category on the site has these numbers of terms, and multigrades for k = ${powers.join(', ')} with ${verified.left.length} against ${verified.right.length} terms are too plentiful for the Multigrade page to list.`
+		};
+	}
 	if (!tableAccepts(edges, powers, verified.left.length, verified.right.length)) {
 		return {
 			reason: `No category on the site has these numbers of terms, and as a multigrade for k = ${powers.join(', ')} it has more terms than the Multigrade page takes.`

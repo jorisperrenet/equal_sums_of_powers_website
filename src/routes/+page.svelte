@@ -9,6 +9,7 @@
 	import 'katex/dist/katex.min.css';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 	import PowerStrip from '$lib/components/PowerStrip.svelte';
+	import Parameterizations from '$lib/components/Parameterizations.svelte';
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
 	import { stickyHeader } from '$lib/sticky-header';
@@ -166,7 +167,12 @@
 		).replace(/</g, '\\u003c')}</scr` +
 			`ipt>` +
 			// Each category is also a dataset with a CSV download (first page only).
-			(data.showRecent || data.page !== 1 || data.familyFilter || data.sort === 'date'
+			(data.showRecent ||
+			data.viewedShape ||
+			data.page !== 1 ||
+			data.familyFilter ||
+			data.reversed ||
+			data.sort === 'date'
 				? ''
 				: `<script type="application/ld+json">${JSON.stringify({
 						'@context': 'https://schema.org',
@@ -290,15 +296,32 @@
 					!coveredNearMiss(category, placed))
 		);
 		const cells = new Map(placed.map((category) => [key(category), category]));
-		const rows = Array.from(new Set(placed.map((category) => category.left_count))).sort(
-			(left, right) => left - right
+		// Numbers of terms that have a parameterization for this power alone and no
+		// category: a cell that only shows the families, since nothing can be sent
+		// in for it. Shapes far to the right of the grid are left out, so that a
+		// family with forty terms does not stretch it; the list of all families
+		// has those.
+		const power = categories[0]?.exponent ?? 0;
+		const reach = Math.max(2 * power, ...placed.map((category) => category.right_count));
+		const families = new Map(
+			Object.entries(data.familyShapes ?? {})
+				.filter(([shape]) => !cells.has(shape))
+				.map(([shape, grade]) => {
+					const [a, b] = shape.split(',').map(Number);
+					return [shape, { a, b, grade }] as const;
+				})
+				.filter(([, shape]) => shape.b <= reach)
 		);
-		const widths = placed.map((category) => category.right_count);
+		const extra = [...families.values()];
+		const rows = Array.from(
+			new Set([...placed.map((category) => category.left_count), ...extra.map(({ a }) => a)])
+		).sort((left, right) => left - right);
+		const widths = [...placed.map((category) => category.right_count), ...extra.map(({ b }) => b)];
 		const from = Math.min(...widths);
-		const columns = placed.length
+		const columns = widths.length
 			? Array.from({ length: Math.max(...widths) - from + 1 }, (_, index) => from + index)
 			: [];
-		return { cells, rows, columns, chips };
+		return { cells, families, rows, columns, chips };
 	}
 
 	// A near miss (k, a, b; ±1) is an equal sum with a term 1 on one side or the
@@ -381,11 +404,13 @@
 	function categoryHref({
 		page = 1,
 		sort = data.sort === 'date' ? 'date' : null,
+		reversed = data.reversed,
 		family = data.familyFilter,
 		also = currentAlso()
 	}: {
 		page?: number;
 		sort?: 'date' | null;
+		reversed?: boolean;
 		family?: string | null;
 		also?: string | null;
 	} = {}) {
@@ -393,6 +418,7 @@
 			family ? `k=${encodeURIComponent(family)}` : '',
 			also ? `also=${also}` : '',
 			sort ? `sort=${sort}` : '',
+			reversed ? 'order=reverse' : '',
 			page > 1 ? `page=${page}` : ''
 		].filter(Boolean);
 		return `${data.categoryPaths[data.selectedCategory]}${parameters.length ? `?${parameters.join('&')}` : ''}`;
@@ -584,14 +610,14 @@
 		/>
 		{#if !data.showRecent && selectedExponentGroup}
 			{@const matrix = selectedExponentGroup.matrix}
-			{@const shown = hoveredCategory ?? selectedCategory}
+			{@const shown = hoveredCategory ?? (data.viewedShape ? null : selectedCategory)}
 			<nav class="border-t border-[#ddd] bg-white" aria-label="Subproblems">
 				<div class="mx-auto max-w-6xl px-4 py-2 text-sm sm:px-6">
 					{#if matrix.chips.length}
 						<div class="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
 							{#each matrix.chips as category (category.id)}
 								{@const count = Number(category.submission_count)}
-								{@const current = category.id === data.selectedCategory}
+								{@const current = category.id === data.selectedCategory && !data.viewedShape}
 								<a
 									href={data.categoryPaths[category.id]}
 									aria-current={current ? 'page' : undefined}
@@ -644,16 +670,22 @@
 														{@const category = matrix.cells.get(`${a},${b}`)}
 														{#if category}
 															{@const count = Number(category.submission_count)}
-															{@const current = category.id === data.selectedCategory}
+															{@const current =
+																category.id === data.selectedCategory && !data.viewedShape}
+															{@const grade =
+																data.gridGrades[
+																	`${Math.min(category.left_count, category.right_count)},${Math.max(category.left_count, category.right_count)}`
+																]}
 															<td class="has">
 																<a
 																	href={data.categoryPaths[category.id]}
 																	aria-current={current ? 'page' : undefined}
-																	aria-label={`${notation(category)}: ${count ? `${count.toLocaleString('en-US')} verified` : 'no solution yet'}${category.note ? ', does not hold every known solution' : ''}`}
+																	aria-label={`${notation(category)}: ${count ? `${count.toLocaleString('en-US')} verified` : 'no solution yet'}${category.note ? ', does not hold every known solution' : ''}${grade ? `, infinitely many known (${grade.startsWith('family') ? 'parametric family' : 'elliptic curve'}${grade.endsWith('derived') ? ', derived from another category' : ''})` : ''}`}
 																	class={[
 																		count ? tint(count) : 'open',
 																		current && 'current',
-																		category.note && 'starred'
+																		category.note && 'starred',
+																		grade
 																	]}
 																	data-length={count ? shortCount(count).length : undefined}
 																	onmouseenter={() => (hoveredCategory = category)}
@@ -662,6 +694,24 @@
 																	>{count ? shortCount(count) : ''}</a
 																>
 															</td>
+														{:else if matrix.families.has(`${a},${b}`)}
+															{@const grade = matrix.families.get(`${a},${b}`)?.grade}
+															{@const power = data.categories[0]?.exponent}
+															{@const viewing =
+																data.viewedShape?.left === a && data.viewedShape?.right === b}
+															<td class="has families-only">
+																<!-- eslint-disable svelte/no-navigation-without-resolve -- built on resolve() -->
+																<a
+																	href={`${data.categoryPaths[data.selectedCategory]}?shape=${a},${b}`}
+																	data-sveltekit-noscroll
+																	aria-current={viewing ? 'true' : undefined}
+																	class={[grade, viewing && 'current']}
+																	title={`(${power}, ${a}, ${b}): no category, but infinitely many solutions are known (${grade === 'family' ? 'parametric family' : 'elliptic curve'}). Click to show the parameterizations.`}
+																	aria-label={`(${power}, ${a}, ${b}): no category; parameterizations known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})`}
+																	onmouseenter={() => (hoveredCategory = null)}
+																></a>
+															</td>
+															<!-- eslint-enable svelte/no-navigation-without-resolve -->
 														{:else}
 															<td></td>
 														{/if}
@@ -906,7 +956,7 @@
 						Recent Results
 					</h1>
 				</div>
-				<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
+				<div class="relative mt-4 overflow-x-auto border border-[#aaa] bg-white">
 					<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
 						<thead>
 							<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
@@ -941,7 +991,9 @@
 										class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base"
 										title={plainIdentity(result.left_terms, result.right_terms, result)}
 									>
-										{@render identityTerms(identity, result.exponent, result.format)}
+										<div class="identity-line">
+											{@render identityTerms(identity, result.exponent, result.format)}
+										</div>
 										<span class="sr-only select-none"
 											>({searchableIdentity(result.left_terms, result.right_terms, result)})</span
 										>
@@ -963,6 +1015,31 @@
 						</tbody>
 					</table>
 				</div>
+			</section>
+		{:else if data.viewedShape}
+			<section aria-labelledby="shape-heading">
+				<h1 id="shape-heading" class="overflow-x-auto text-xl leading-8 whitespace-nowrap">
+					{@html data.viewedShape.label}
+					<span class="ml-2">{@html data.viewedShape.equation}</span>
+				</h1>
+				<p
+					class="mt-2 mb-4 max-w-3xl border border-[#b8860b] bg-[#fdf8ea] px-3 py-2 text-sm leading-6"
+				>
+					The archive has no category for these numbers of terms: it lists no solutions of this
+					equation and accepts no submissions for it. Infinitely many solutions are known, from the
+					parameterizations below.
+					<a
+						href={data.categoryPaths[data.selectedCategory]}
+						data-sveltekit-noscroll
+						class="text-[#0645ad] hover:underline">Back to the category</a
+					>
+				</p>
+				<Parameterizations
+					families={data.viewedShape.families}
+					power={data.categories[0]?.exponent}
+					subject="this equation"
+					prominent
+				/>
 			</section>
 		{:else}
 			<section aria-labelledby="leaderboard-heading">
@@ -1101,13 +1178,21 @@
 					</div>
 				{/if}
 
+				<Parameterizations
+					families={data.parameterizations}
+					derived={data.derivedFamily}
+					power={selectedCategory?.exponent}
+					subject="this category"
+					prominent
+				/>
+
 				<nav
 					class="flex flex-wrap items-center gap-y-2 border-b-2 border-[#555] pb-3 text-sm"
 					aria-label="Result sorting"
 				>
 					<span class="font-bold">Sort by:</span>
 					<a
-						href={resolve(categoryHref({ sort: null }) as ArchiveHref)}
+						href={resolve(categoryHref({ sort: null, reversed: false }) as ArchiveHref)}
 						class={data.sort !== 'date'
 							? 'ml-2 font-bold text-[#202020]'
 							: 'ml-2 text-[#0645ad] hover:underline'}
@@ -1115,7 +1200,7 @@
 					>
 					<span class="px-1 text-[#888]">|</span>
 					<a
-						href={resolve(categoryHref({ sort: 'date' }) as ArchiveHref)}
+						href={resolve(categoryHref({ sort: 'date', reversed: false }) as ArchiveHref)}
 						rel="nofollow"
 						class={data.sort === 'date'
 							? 'font-bold text-[#202020]'
@@ -1178,7 +1263,7 @@
 				{/if}
 
 				{#if data.submissions.length}
-					<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
+					<div class="relative mt-4 overflow-x-auto border border-[#aaa] bg-white">
 						<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
@@ -1224,11 +1309,13 @@
 												selectedCategory!
 											)}
 										>
-											{@render identityTerms(
-												identity,
-												selectedCategory!.exponent,
-												selectedCategory!.format
-											)}
+											<div class="identity-line">
+												{@render identityTerms(
+													identity,
+													selectedCategory!.exponent,
+													selectedCategory!.format
+												)}
+											</div>
 											<span class="sr-only select-none"
 												>({searchableIdentity(
 													submission.left_terms,
@@ -1279,10 +1366,15 @@
 					</div>
 					<p class="mt-2 text-xs text-[#666]">
 						Sorted by {data.sort === 'n'
-							? 'N'
+							? `N, ${data.reversed ? 'largest' : 'smallest'} first`
 							: data.sort === 'highest'
-								? 'highest term, smallest first'
-								: 'discovery date, newest first'}. Scroll horizontally on narrow screens.
+								? `highest term, ${data.reversed ? 'largest' : 'smallest'} first`
+								: `discovery date, ${data.reversed ? 'oldest' : 'newest'} first`}.
+						<a
+							href={resolve(categoryHref({ reversed: !data.reversed }) as ArchiveHref)}
+							rel="nofollow"
+							class="text-[#0645ad] hover:underline">Reverse the order</a
+						>. Scroll horizontally on narrow screens.
 					</p>
 					{#if data.selectedCount > data.pageSize}
 						{@const totalPages = Math.ceil(data.selectedCount / data.pageSize)}

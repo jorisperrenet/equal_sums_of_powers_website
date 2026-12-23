@@ -13,3 +13,11 @@ describe('category conditions', () => {
 		expect(categoryCondition('6-3-3')).toBeUndefined();
 	});
 });
+
+describe('closed categories', () => {
+	it('refuses a submission to a closed category and none to an open one', async () => {
+		const { closedCategory } = await import('./category-conditions');
+		expect(closedCategory('11-9-10')).toContain('closed');
+		expect(closedCategory('6-3-3')).toBeNull();
+	});
+});

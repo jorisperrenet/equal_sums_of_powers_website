@@ -40,6 +40,21 @@ export function loadSearchClaims(db: D1Database) {
 		.all<SearchClaimRow>();
 }
 
+// What a category page shows of its own claims: how many there are, and the
+// widest range searched exhaustively from zero. Read through the index on the
+// category, so the other claims are not touched.
+export function loadCategoryClaims(db: D1Database, categoryId: string) {
+	return db
+		.prepare(
+			`SELECT c.search_type, c.lower_radius, c.upper_radius, contributor.name AS username
+			 FROM search_claims c
+			 JOIN contributors contributor ON contributor.id = c.contributor_id
+			 WHERE c.category_id = ?`
+		)
+		.bind(categoryId)
+		.all<Pick<SearchClaimRow, 'search_type' | 'lower_radius' | 'upper_radius' | 'username'>>();
+}
+
 // The form action that records a claim.
 export async function claimSearch(event: RequestEvent) {
 	const { request, platform } = event;
