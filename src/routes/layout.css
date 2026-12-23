@@ -240,3 +240,25 @@ body {
 .category-matrix td.beyond a {
 	color: #555;
 }
+
+/* While src/lib/fit-columns.ts measures a table: first every entry on one
+   line, then every entry broken as far as it will go. */
+table.measuring-columns {
+	width: max-content !important;
+	min-width: 0 !important;
+}
+table.measuring-columns-least {
+	width: 0 !important;
+	min-width: 0 !important;
+}
+table.measuring-columns th,
+table.measuring-columns td,
+table.measuring-columns-least th,
+table.measuring-columns-least td {
+	width: auto !important;
+	min-width: 0 !important;
+}
+table.measuring-columns th,
+table.measuring-columns td {
+	white-space: nowrap !important;
+}

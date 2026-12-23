@@ -12,6 +12,7 @@ import { categoryCondition } from '$lib/category-conditions';
 import { categorySearchDescription, categorySearchTitle } from '$lib/category-seo';
 import { identityKey } from '$lib/identity';
 import { createQueryCache } from '$lib/server/cache';
+import { contributorNames } from '$lib/server/contributors';
 import { matchMultigrade } from '$lib/server/multigrade-submission';
 import { categoryEdges } from '$lib/multigrade-limits';
 import { loadPowers, powerOfCategory } from '$lib/server/power-version';
@@ -26,11 +27,11 @@ import {
 import { loadPostsForCategory } from '$lib/server/research';
 import { AUTO_CATEGORY } from '$lib/auto-category';
 import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
-import { matchCategories, type CategoryMatch } from '$lib/server/auto-category';
+import { matchCategories, shapeOf, type CategoryMatch } from '$lib/server/auto-category';
 import { parseAndVerify, type CategoryShape } from '$lib/server/equations';
 import { alsoExponents, isAlsoToken, serializeAlso } from '$lib/multigrade';
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
-import { serializeTerms } from '$lib/terms';
+import { maxTermKey, serializeTerms, storedTimestamp } from '$lib/terms';
 import type { D1Database } from '@cloudflare/workers-types';
 import katex from 'katex';
 
@@ -392,8 +393,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			: sort === 'highest'
 				? `${prefix}max_term ASC, ${prefix}discovered_at ASC, ${prefix}id ASC`
 				: `${prefix}discovered_at DESC, ${prefix}id DESC`;
-	// Pages after the first start from a cached list of each page's first sort
-	// key, so a deep page seeks straight to its rows instead of stepping over
+	// Pages after the first of any other table start from a cached list of each
+	// page's first sort key, so a deep page seeks straight to its rows instead of stepping over
 	// every earlier one with OFFSET. Building the list reads the category's
 	// index once per data version; every page of that version then costs about
 	// as much as the first. Row values seek the plain-column indexes directly,
@@ -421,6 +422,39 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const filterCondition = `${familyCondition} ${alsoFilter.map(() => 'AND also_exponents LIKE ?').join(' ')}`;
 	const filterBindings = [...familyBindings, ...alsoFilter.map((token) => `%,${token},%`)];
 	const filterKey = `${familyKey}${alsoFilter.length ? `/also=${alsoFilter.join(',')}` : ''}`;
+	const targetCoverage =
+		selectedCategoryRow?.format === 'target'
+			? await cached(`coverage/${selectedCategory}`, () =>
+					db
+						.prepare(
+							`SELECT n, solution_count FROM target_coverage
+						 WHERE category_id = ? ORDER BY n ASC`
+						)
+						.bind(selectedCategory)
+						.all<TargetCoverageRow>()
+				)
+			: { results: [] as TargetCoverageRow[] };
+	// On an integer-target table in its own order, the place of any row follows
+	// from the numbers of solutions per N, which the coverage table already
+	// holds: the rows before a page are whole runs of smaller N plus part of
+	// one run. So a page is found by seeking to that N and stepping over the
+	// part, without reading the rows of the pages before it.
+	const byCoverage = selectedCategoryRow?.format === 'target' && sort === 'n' && !filterKey;
+	const rowsBeforeN = (n: number) =>
+		targetCoverage.results.reduce(
+			(sum, row) => (row.n < n ? sum + Number(row.solution_count) : sum),
+			0
+		);
+	const coverageStart = (pageNumber: number) => {
+		const offset = (pageNumber - 1) * pageSize;
+		let before = 0;
+		for (const row of targetCoverage.results) {
+			const count = Number(row.solution_count);
+			if (before + count > offset) return { n: row.n, skip: offset - before };
+			before += count;
+		}
+		return null;
+	};
 	const pageStarts = () =>
 		cached(`page-starts/${selectedCategory}/${sort}${filterKey}`, async () => {
 			const keys = await db
@@ -441,25 +475,9 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	if (jump !== null && selectedCategoryRow?.format === 'target' && requested) {
 		const target = /^\d{1,4}$/.test(jump) ? Number(jump) : null;
 		let jumpPage = 1;
-		if (target !== null && sort === 'n' && !filterKey) {
-			const starts = await pageStarts();
-			let before = -1;
-			starts.forEach((start, index) => {
-				if (Number(start.k) < target) before = index;
-			});
-			jumpPage = Math.max(before, 0) + 1;
-			const next = starts[before + 1];
-			if (before >= 0 && next && Number(next.k) === target) {
-				const first = await db
-					.prepare(
-						`SELECT id FROM submissions
-						 WHERE category_id = ? AND CAST(json_extract(right_terms, '$[0]') AS INTEGER) = ?
-						 ORDER BY max_term ASC, discovered_at ASC, id ASC LIMIT 1`
-					)
-					.bind(selectedCategory, target)
-					.first<string>('id');
-				if (first === next.id) jumpPage += 1;
-			}
+		if (target !== null && byCoverage) {
+			// The rows of N begin right after all rows of smaller N.
+			jumpPage = Math.floor(rowsBeforeN(target) / pageSize) + 1;
 		}
 		redirect(
 			302,
@@ -467,29 +485,44 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		);
 	}
 	const loadPage = async () => {
-		const start = page > 1 ? (await pageStarts())[page - 1] : undefined;
-		const [selection, bindings] = start
+		const seek = page > 1 && byCoverage ? coverageStart(page) : null;
+		const start = page > 1 && !seek ? (await pageStarts())[page - 1] : undefined;
+		const [selection, bindings] = seek
 			? [
-					`AND ${startCondition} ORDER BY ${submissionOrder('')} LIMIT ?`,
-					[...startBindings(start), pageSize]
+					`AND ${leadingKey} >= ? ORDER BY ${submissionOrder('')} LIMIT ? OFFSET ?`,
+					[seek.n, pageSize, seek.skip]
 				]
-			: [`ORDER BY ${submissionOrder('')} LIMIT ? OFFSET ?`, [pageSize, (page - 1) * pageSize]];
+			: start
+				? [
+						`AND ${startCondition} ORDER BY ${submissionOrder('')} LIMIT ?`,
+						[...startBindings(start), pageSize]
+					]
+				: [`ORDER BY ${submissionOrder('')} LIMIT ? OFFSET ?`, [pageSize, (page - 1) * pageSize]];
 		const joined = await db
 			.prepare(
-				`SELECT s.id, s.category_id, contributor.name AS username, s.left_terms, s.right_terms,
+				`SELECT s.id, s.category_id, s.contributor_id, s.left_terms, s.right_terms,
 				 s.tool_text AS tool_name,
 				 s.discovered_at AS created_at, s.date_note, s.family_k, s.also_exponents,
 				 str.resource_id AS reference_id, str.role AS reference_role
 				 FROM (SELECT * FROM submissions WHERE category_id = ? ${filterCondition} ${selection}) s
-				 JOIN contributors contributor ON contributor.id = s.contributor_id
 				 LEFT JOIN submission_resources str ON str.submission_id = s.id
 				 ORDER BY ${submissionOrder('s.')}, ${REFERENCE_LINK_ORDER}`
 			)
 			.bind(selectedCategory, ...filterBindings, ...bindings)
-			.all<JoinedRow<SubmissionRow>>();
+			.all<Omit<JoinedRow<SubmissionRow>, 'username'> & { contributor_id: number }>();
 		// One row per reference link of the page's rows (an index lookup per
 		// row, no join to resources: titles come from the cached reference list).
-		return { results: foldReferences(joined.results) };
+		// The contributors' names are read once each, not once per row.
+		const names = await contributorNames(
+			db,
+			joined.results.map((row) => row.contributor_id)
+		);
+		return {
+			results: foldReferences(joined.results).map(({ contributor_id, ...row }) => ({
+				...row,
+				username: names.get(contributor_id) ?? ''
+			}))
+		};
 	};
 	// The recent-results view never renders the leaderboard table.
 	const submissions = showRecent
@@ -542,18 +575,6 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const references = await cached('references', () =>
 		db.prepare(`SELECT id, title, url FROM resources ORDER BY id ASC`).all<ResourceRow>()
 	);
-	const targetCoverage =
-		selectedCategoryRow?.format === 'target'
-			? await cached(`coverage/${selectedCategory}`, () =>
-					db
-						.prepare(
-							`SELECT n, solution_count FROM target_coverage
-						 WHERE category_id = ? ORDER BY n ASC`
-						)
-						.bind(selectedCategory)
-						.all<TargetCoverageRow>()
-				)
-			: { results: [] as TargetCoverageRow[] };
 	// One entry per power for the bar of powers. Its tab leads to the address of
 	// the power, which goes on to that power's category with the most results.
 	const powers = await cached('powers', () => loadPowers(db));
@@ -607,7 +628,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		coverage,
 		// Research notes and open problems tagged with this category. Read live:
 		// posts change without bumping the site version that keys the cache.
-		researchPosts: showRecent ? [] : await loadPostsForCategory(db, selectedCategory),
+		// The posts tagged with the category change with the research pages.
+		researchPosts: showRecent
+			? []
+			: await createQueryCache(
+					platform,
+					url.origin,
+					'research'
+				)(`category-posts/${selectedCategory}`, () => loadPostsForCategory(db, selectedCategory)),
 		recentResults: recentResults.results,
 		references: references.results,
 		targetCoverage: targetCoverage.results,
@@ -767,9 +795,25 @@ export const actions: Actions = {
 		// Without a chosen category every line goes to all the categories it
 		// belongs to (src/lib/server/auto-category.ts).
 		const automatic = categoryId === AUTO_CATEGORY;
+		// Only the categories of the powers written in the lines are read (a line
+		// whose power cannot be read off asks for all of them).
+		const writtenPowers = new Set<number>();
+		let anyPower = false;
+		for (const line of equationLines) {
+			const exponents = [...(shapeOf(line)?.exponents ?? [])].filter(
+				(exponent) => Number.isInteger(exponent) && exponent >= 1 && exponent <= 99
+			);
+			if (!exponents.length) anyPower = true;
+			for (const exponent of exponents) writtenPowers.add(exponent);
+		}
+		const chosenPower = categoryId === AUTO_CATEGORY ? null : powerOfCategory(categoryId);
+		if (chosenPower) writtenPowers.add(chosenPower);
 		const allCategories = (
 			await db
-				.prepare('SELECT id, exponent, left_count, right_count, format, notation FROM categories')
+				.prepare(
+					`SELECT id, exponent, left_count, right_count, format, notation FROM categories
+					 ${anyPower || !writtenPowers.size ? '' : `WHERE exponent IN (${[...writtenPowers].join(', ')})`}`
+				)
 				.all<CategoryShape>()
 		).results;
 		const chosenCategory = allCategories.find((category) => category.id === categoryId);
@@ -789,6 +833,8 @@ export const actions: Actions = {
 			key: string;
 			familyK: string | null;
 			alsoExponents: string | null;
+			// The largest term in stored form, sent with the insert.
+			maxTerm: number | string;
 			line: number;
 		};
 		const verifiedResults: VerifiedResult[] = [];
@@ -802,6 +848,7 @@ export const actions: Actions = {
 			right: string;
 			powers: number[];
 			exponents: string;
+			maxTerm: number | string;
 			line: number;
 		};
 		const multigradeResults: MultigradeResult[] = [];
@@ -877,6 +924,7 @@ export const actions: Actions = {
 							right,
 							powers,
 							exponents,
+							maxTerm: maxTermKey([...verified.left, ...verified.right]),
 							line: index
 						});
 						continue;
@@ -922,6 +970,7 @@ export const actions: Actions = {
 					serializedRight,
 					key,
 					familyK,
+					maxTerm: maxTermKey([...verified.left, ...verified.right]),
 					alsoExponents:
 						category.format === 'equality' || category.format === undefined
 							? serializeAlso(alsoExponents(verified.left, verified.right, category.exponent))
@@ -1002,10 +1051,14 @@ export const actions: Actions = {
 
 		try {
 			const submissionIds = newResults.map(() => crypto.randomUUID());
+			// The largest term, the date and the identity key go in with the row, so
+			// that no trigger has to write the row a second time (migration 0086).
+			const now = storedTimestamp();
 			const statement = db.prepare(
 				`INSERT INTO submissions
-					 (id, category_id, contributor_id, left_terms, right_terms, tool_text, family_k, also_exponents)
-					 SELECT ?, ?, id, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
+					 (id, category_id, contributor_id, left_terms, right_terms, tool_text, family_k,
+					  also_exponents, max_term, discovered_at, identity_key)
+					 SELECT ?, ?, id, ?, ?, ?, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
 			);
 			const statements = [
 				db.prepare('INSERT OR IGNORE INTO contributors (name) VALUES (?)').bind(username),
@@ -1018,6 +1071,9 @@ export const actions: Actions = {
 						resultToolUrl ? null : resultToolName || null,
 						verified.familyK,
 						verified.alsoExponents,
+						verified.maxTerm,
+						now,
+						verified.key.slice(verified.category.id.length + 1),
 						username
 					)
 				)
@@ -1026,8 +1082,8 @@ export const actions: Actions = {
 			const multigradeStatement = db.prepare(
 				`INSERT INTO multigrades
 					 (id, exponent, left_count, right_count, contributor_id, left_terms, right_terms,
-					  exponents, tool_text)
-					 SELECT ?, ?, ?, ?, id, ?, ?, ?, ? FROM contributors WHERE name = ?`
+					  exponents, tool_text, max_term, discovered_at)
+					 SELECT ?, ?, ?, ?, id, ?, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
 			);
 			newMultigrades.forEach((result, index) =>
 				statements.push(
@@ -1040,6 +1096,8 @@ export const actions: Actions = {
 						result.right,
 						result.exponents,
 						resultToolUrl ? null : resultToolName || null,
+						result.maxTerm,
+						now,
 						username
 					)
 				)

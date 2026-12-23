@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { ELLIPTIC_FAMILY_CATEGORY, formatFamilies, isFamilyLabel } from '$lib/elliptic-family';
 import { formatIdentity, type IdentityShape } from '$lib/identity';
 import { formatAlso, isAlsoToken, parseAlso } from '$lib/multigrade';
+import { powerOfCategory } from '$lib/server/power-version';
 import { createQueryCache } from '$lib/server/cache';
 import { REFERENCE_LINK_ORDER, foldReferences, type ReferenceLink } from '$lib/row-references';
 
@@ -79,7 +80,8 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 			: [];
 	const alsoCondition = also.map(() => 'AND s.also_exponents LIKE ?').join(' ');
 	const alsoBindings = also.map((token) => `%,${token},%`);
-	const cached = createQueryCache(platform, url.origin);
+	// Kept under the version of the category's power, like its pages.
+	const cached = createQueryCache(platform, url.origin, powerOfCategory(category.id));
 	// Like the leaderboard page: one row per reference link, folded afterwards,
 	// with the titles taken from the reference list instead of a join per row.
 	const results = await cached(

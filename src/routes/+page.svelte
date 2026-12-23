@@ -7,12 +7,12 @@
 	import { TARGET_COUNT, TARGET_MAX, TARGET_MIN, targetPossible } from '$lib/target-range';
 	import { onMount, tick } from 'svelte';
 	import 'katex/dist/katex.min.css';
-	import { referenceTitleParts } from '$lib/reference-title';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 	import PowerStrip from '$lib/components/PowerStrip.svelte';
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
 	import { stickyHeader } from '$lib/sticky-header';
+	import { fitColumns } from '$lib/fit-columns';
 	import { AUTO_CATEGORY } from '$lib/auto-category';
 	import { formatAlso, parseAlso, signedNote } from '$lib/multigrade';
 	import { paginationPages } from '$lib/pagination';
@@ -102,11 +102,11 @@
 
 	// Columns take the width of what they hold, so that a table with short cells
 	// needs no sideways scrolling. Only the tools column gets a fixed share, and
-	// only on a page where some row names its tool (a tool link is shown with
-	// its title, a described tool in words); source numbers such as [116] need none.
+	// only on a page where some row describes its tool in words; references are
+	// shown as numbers such as [116] and need none.
 	function toolsWidth(rows: Array<{ tool_name: string | null; tool_reference_ids: number[] }>) {
 		return rows.some(
-			(row) => row.tool_reference_ids.length > 0 || (row.tool_name?.length ?? 0) > 16
+			(row) => row.tool_reference_ids.length === 0 && (row.tool_name?.length ?? 0) > 16
 		)
 			? 'w-64 min-w-64'
 			: '';
@@ -523,36 +523,29 @@
 		>{/if}
 {/snippet}
 
-<!-- The tools column of a result row: the first tool reference with its title,
-     then the row's other tool references and its sources as numbered links
-     (the title is the tooltip), so that a row stays as tall as before. -->
+<!-- The tools column of a result row: every reference as its number, tools
+     first and sources after them. The title is a hover note on the number,
+     which leads to the entry on the references page. A tool that is only
+     described in words is shown in words. -->
 {#snippet rowReferences(row: {
 	tool_name: string | null;
 	tool_reference_ids: number[];
 	source_reference_ids: number[];
 })}
 	{#each row.tool_reference_ids as id, index (id)}
-		{#if index === 0}
-			<a href={resolve(`/references/#reference-${id}`)} class="text-[#0645ad] hover:underline"
-				>[{referenceNumber(id)}]
-				{#each referenceTitleParts(referenceTitle(id)) as part, at (at)}{#if part.kind === 'sup'}<sup
-							>{part.text}</sup
-						>{:else if part.kind === 'sub'}<sub>{part.text}</sub>{:else}{part.text}{/if}{/each}</a
-			>
-		{:else}
-			<a
-				href={resolve(`/references/#reference-${id}`)}
-				title={referenceTitle(id)}
-				class="ml-1 text-[#0645ad] hover:underline">[{referenceNumber(id)}]</a
-			>
-		{/if}
+		<a
+			href={resolve(`/references/#reference-${id}`)}
+			data-note={referenceTitle(id)}
+			class={['hover-note cursor-pointer text-[#0645ad]', index ? 'ml-1' : '']}
+			>[{referenceNumber(id)}]</a
+		>
 	{/each}
 	{#if row.tool_reference_ids.length === 0 && row.tool_name}{row.tool_name}{/if}
 	{#each row.source_reference_ids as id (id)}
 		<a
 			href={resolve(`/references/#reference-${id}`)}
-			title={`Source: ${referenceTitle(id)}`}
-			class="ml-1 text-[#555] hover:underline">[{referenceNumber(id)}]</a
+			data-note={`Source: ${referenceTitle(id)}`}
+			class="hover-note ml-1 cursor-pointer text-[#555]">[{referenceNumber(id)}]</a
 		>
 	{/each}
 {/snippet}
@@ -716,13 +709,13 @@
 		{/if}
 	</SiteHeader>
 
-	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9" use:hoverNotes>
+	<main class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-9" use:hoverNotes>
 		{#if data.showRecent}
 			<section
-				class="mb-6 border border-[#aaa] bg-white p-5 sm:p-6"
+				class="mb-4 border border-[#aaa] bg-white p-4 sm:mb-6 sm:p-6"
 				aria-labelledby="welcome-heading"
 			>
-				<h2 id="welcome-heading" class="font-serif text-2xl font-bold">
+				<h2 id="welcome-heading" class="font-serif text-xl font-bold sm:text-2xl">
 					Welcome to the archive of equal sums of like powers
 				</h2>
 				<div class="mt-3 grid gap-x-8 gap-y-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -731,7 +724,7 @@
 						<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
 							<dt>{@html data.notationFormulas.equalLabel}</dt>
 							<dd>
-								<span class="block overflow-x-auto"
+								<span class="block overflow-x-auto overflow-y-hidden"
 									>{@html data.notationFormulas.equalEquation}</span
 								>
 								Equal sums of positive <i>k</i>-th powers, with
@@ -739,7 +732,7 @@
 							</dd>
 							<dt>{@html data.notationFormulas.targetLabel}</dt>
 							<dd>
-								<span class="block overflow-x-auto"
+								<span class="block overflow-x-auto overflow-y-hidden"
 									>{@html data.notationFormulas.targetEquation}</span
 								>
 								Powers of positive or negative integers that add up to a target, for
@@ -800,13 +793,13 @@
 			</section>
 
 			<section
-				class="mb-9 border-2 border-[#8a6d1f] bg-[#fffaeb] p-5 sm:p-6"
+				class="mb-6 border-2 border-[#8a6d1f] bg-[#fffaeb] p-4 sm:mb-9 sm:p-6"
 				aria-labelledby="news-heading"
 			>
 				<p class="text-xs font-bold tracking-wider text-[#7a5d12] uppercase">
 					News · 4 December 2026
 				</p>
-				<h2 id="news-heading" class="mt-1 font-serif text-2xl font-bold">
+				<h2 id="news-heading" class="mt-1 font-serif text-xl font-bold sm:text-2xl">
 					First known solution of (6, 1, 6)
 				</h2>
 				<div class="mt-3 overflow-x-auto">
@@ -909,10 +902,12 @@
 
 			<section aria-labelledby="recent-heading">
 				<div class="border-b-2 border-[#555] pb-3">
-					<h1 id="recent-heading" class="font-serif text-3xl font-bold">Recent Results</h1>
+					<h1 id="recent-heading" class="font-serif text-2xl font-bold sm:text-3xl">
+						Recent Results
+					</h1>
 				</div>
 				<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
-					<table class="w-full border-collapse text-sm" use:stickyHeader>
+					<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
 						<thead>
 							<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
@@ -933,7 +928,7 @@
 							{#each data.recentResults as result (result.id)}
 								{@const identity = normalizeIdentity(result.left_terms, result.right_terms, result)}
 								<tr class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4]">
-									<td class="border-r border-[#ddd] px-2 py-2">
+									<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap">
 										<a
 											href={data.categoryPaths[result.category_id]}
 											class="text-[#0645ad] hover:underline"
@@ -1184,7 +1179,7 @@
 
 				{#if data.submissions.length}
 					<div class="mt-4 overflow-x-auto border border-[#aaa] bg-white">
-						<table class="w-full border-collapse text-sm" use:stickyHeader>
+						<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>

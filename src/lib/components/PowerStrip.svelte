@@ -25,8 +25,10 @@
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
 
 <nav class="border-t border-[#ddd] bg-[#ecece8]" aria-label="Power groups">
-	<div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-		<span class="text-[13px] text-[#555]">Power</span>
+	<div
+		class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-1.5 sm:px-6 sm:py-2"
+	>
+		<span class="text-[13px] text-[#555] max-sm:hidden">Power</span>
 		<!-- The tabs wrap onto a second row when the bar is too narrow for all of
 		     them; each carries its own border, overlapping its neighbours' by a pixel. -->
 		<div class="flex flex-wrap pt-px pl-px text-sm">
@@ -40,7 +42,7 @@
 						? `${ordinal(group.exponent)} powers`
 						: `${ordinal(group.exponent)} powers: no results yet. Find the first one.`}
 					class={[
-						'-mt-px -ml-px min-w-9 border border-[#999] px-2.5 py-1 text-center',
+						'-mt-px -ml-px min-w-[28px] border border-[#999] px-1 py-0.5 text-center sm:min-w-9 sm:px-2.5 sm:py-1',
 						selected
 							? 'bg-[#e5e5e0] font-bold text-[#202020]'
 							: group.total
@@ -54,18 +56,30 @@
 				aria-current={current === 'multigrade' ? 'page' : undefined}
 				title="Solutions that hold for several powers at once"
 				class={[
-					'-mt-px -ml-px border border-[#999] px-2.5 py-1 text-center',
+					'-mt-px -ml-px border border-[#999] px-1.5 py-0.5 text-center sm:px-2.5 sm:py-1',
 					current === 'multigrade'
 						? 'bg-[#e5e5e0] font-bold text-[#202020]'
 						: 'bg-white text-[#0645ad] hover:bg-[#f2f2ee] hover:underline'
 				]}>Multigrade</a
+			>
+			<!-- On a phone the link to the recent results is one more tab, so that it
+			     does not take a row of its own. -->
+			<a
+				href={resolve('/')}
+				aria-current={current === 'recent' ? 'page' : undefined}
+				class={[
+					'-mt-px -ml-px border border-[#999] px-1.5 py-0.5 text-center sm:hidden',
+					current === 'recent'
+						? 'bg-[#e5e5e0] font-bold text-[#202020]'
+						: 'bg-white text-[#0645ad] hover:bg-[#f2f2ee]'
+				]}>Recent</a
 			>
 		</div>
 		<a
 			href={resolve('/')}
 			aria-current={current === 'recent' ? 'page' : undefined}
 			class={[
-				'ml-auto text-sm whitespace-nowrap',
+				'ml-auto text-sm whitespace-nowrap max-sm:hidden',
 				current === 'recent' ? 'font-bold text-[#202020]' : 'text-[#0645ad] hover:underline'
 			]}
 		>

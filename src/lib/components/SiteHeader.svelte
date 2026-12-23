@@ -8,7 +8,8 @@
 	// `children` is rendered under the bar. From desktop width up the bar stays at
 	// the top of the window while the page scrolls (it is one line there; its
 	// height is --site-bar in layout.css, which the sticky table headers sit
-	// below). What is under the bar scrolls away as before.
+	// below). What is under the bar scrolls away as before. On a phone the bar is
+	// two short rows: the title, then the tabs with the button at the right.
 	let {
 		active,
 		links,
@@ -32,7 +33,7 @@
 	<div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 px-4 sm:px-6">
 		<!-- The bar has no vertical padding of its own: the title carries it, and the
 		     tabs stretch over the full height of their row. -->
-		<div class="flex items-center gap-2.5 py-3">
+		<div class="flex items-center gap-2.5 py-2 sm:py-3">
 			<a
 				href="https://jorisperrenet.com/"
 				aria-label="Joris Perrenet’s website"
@@ -46,12 +47,12 @@
 					class="h-6 w-auto"
 				/>
 			</a>
-			<a href={resolve('/')} class="font-serif text-xl font-bold text-[#202020]"
+			<a href={resolve('/')} class="font-serif text-lg font-bold text-[#202020] sm:text-xl"
 				>Equal Sums of Like Powers</a
 			>
 		</div>
 		<nav
-			class="flex flex-wrap items-stretch gap-x-1 self-stretch text-sm"
+			class="flex flex-wrap items-stretch gap-x-1 self-stretch text-sm max-sm:w-full"
 			aria-label="Site navigation"
 		>
 			<!-- The sections as tabs. A tab is as tall as its row, so the line under
@@ -62,7 +63,7 @@
 					href={section.href}
 					aria-current={section.id === active ? 'page' : undefined}
 					class={[
-						'flex items-center border-b-[3px] px-2.5 pt-[11px] pb-2 whitespace-nowrap',
+						'flex items-center border-b-[3px] px-2 pt-1.5 pb-1 whitespace-nowrap sm:px-2.5 sm:pt-[11px] sm:pb-2',
 						section.id === active
 							? 'border-[#202020] font-bold text-[#202020]'
 							: 'border-transparent text-[#0645ad] hover:border-[#bbb]'
@@ -74,7 +75,7 @@
 					>{@render links()}</span
 				>
 			{/if}
-			<span class="ml-2 flex items-center py-2">
+			<span class="ml-2 flex items-center py-1 max-sm:ml-auto sm:py-2">
 				{#if contribute}
 					{@render contribute()}
 				{:else}

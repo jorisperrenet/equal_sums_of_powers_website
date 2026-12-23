@@ -78,7 +78,11 @@ export async function cachedPage(
 	const parameters = new URLSearchParams(url.searchParams);
 	parameters.sort();
 	const key = `${url.origin}/__page/${buildVersion}/${version.site}/${version.research}${url.pathname}${parameters.size ? `?${parameters}` : ''}`;
-	const hit = await cache.match(key);
+	// For scripts/measure-rows.mjs, on a developer's machine only: build the page
+	// although it is cached, as after a deploy.
+	const rebuild =
+		Boolean(event.platform?.env.COUNT_ROWS) && request.headers.has('x-skip-page-cache');
+	const hit = rebuild ? undefined : await cache.match(key);
 	if (hit) {
 		// The stored copy carries a long lifetime for the cache; the browser must
 		// ask again every time, since the page changes with the data.

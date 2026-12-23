@@ -32,3 +32,21 @@ export function parseStoredTerms(value: string): bigint[] {
 export function serializeTerms(values: bigint[]) {
 	return `[${values.map((value) => (absolute(value) > MAX_SAFE ? `"${value}"` : `${value}`)).join(',')}]`;
 }
+
+// The sort key stored in max_term (migration 0030): the largest absolute term
+// as a number while it fits one exactly, otherwise 'LLL:digits' with the number
+// of digits in front, so that text order is numeric order.
+export function maxTermKey(values: bigint[]): number | string {
+	const largest = values.reduce((most, value) => {
+		const size = absolute(value);
+		return size > most ? size : most;
+	}, 0n);
+	if (largest <= MAX_SAFE) return Number(largest);
+	const digits = largest.toString();
+	return `${String(digits.length).padStart(3, '0')}:${digits}`;
+}
+
+// A moment in the form dates are stored in: "2026-12-23T10:15:00Z".
+export function storedTimestamp(date = new Date()) {
+	return `${date.toISOString().slice(0, 19)}Z`;
+}

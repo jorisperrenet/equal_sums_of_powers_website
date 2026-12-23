@@ -29,7 +29,12 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		};
 	}
 	const cached = createQueryCache(platform, url.origin);
-	const categories = await cached('coverage/categories', async () => {
+	// The list of categories changes only when a category is added or renamed.
+	const categories = await createQueryCache(
+		platform,
+		url.origin,
+		'categories'
+	)('coverage/categories', async () => {
 		const result = await db
 			.prepare(
 				`SELECT id, exponent, left_count, right_count, format, notation FROM categories

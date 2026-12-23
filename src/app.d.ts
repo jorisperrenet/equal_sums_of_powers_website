@@ -6,6 +6,9 @@ import type {
 } from '@cloudflare/workers-types';
 
 declare global {
+	// A fingerprint of the server-side code, set at build time (vite.config.ts).
+	const __DATA_SHAPE__: string;
+
 	namespace App {
 		interface Locals {
 			// Typeset HTML of research pages by marker name, put into the response by

@@ -13,6 +13,7 @@
 	import { paginationPages } from '$lib/pagination';
 	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { stickyHeader } from '$lib/sticky-header';
+	import { fitColumns } from '$lib/fit-columns';
 	import { parseStoredTerms } from '$lib/terms';
 	import type { PageData } from './$types';
 
@@ -94,27 +95,78 @@
 	}
 
 	const pages = $derived(Math.ceil(data.total / data.pageSize));
+	// What a search engine shows for the page. The full list is described by the
+	// names people search for: multigrade equations, the Prouhet–Tarry–Escott
+	// problem and its ideal solutions.
+	const ADDRESS = 'https://powersums.jorisperrenet.com/multigrade/';
 	const title = $derived(
 		data.picked.length
 			? `Multigrades for k = ${data.picked.join(', ')} | Equal Sums of Like Powers`
-			: 'Multigrades | Equal Sums of Like Powers'
+			: 'Multigrade Equations and Prouhet–Tarry–Escott Solutions'
+	);
+	const description = $derived(
+		data.picked.length
+			? `${data.total.toLocaleString('en-US')} verified multigrade equations: equal sums of like powers that hold for k = ${data.picked.join(', ')} at once.`
+			: `${data.total.toLocaleString('en-US')} verified multigrade equations: equal sums of like powers that hold for several exponents at once, with ideal solutions of the Prouhet–Tarry–Escott problem. Filter by powers and numbers of terms.`
+	);
+	const structuredData = $derived(
+		`<script type="application/ld+json">${JSON.stringify({
+			'@context': 'https://schema.org',
+			'@graph': [
+				{
+					'@type': 'CollectionPage',
+					name: 'Multigrade equations',
+					description,
+					url: ADDRESS,
+					isPartOf: {
+						'@type': 'WebSite',
+						name: 'Equal Sums of Powers',
+						url: 'https://powersums.jorisperrenet.com/'
+					},
+					about: [
+						'Multigrade equation',
+						'Prouhet–Tarry–Escott problem',
+						'Equal sums of like powers'
+					]
+				},
+				{
+					'@type': 'BreadcrumbList',
+					itemListElement: [
+						{
+							'@type': 'ListItem',
+							position: 1,
+							name: 'Equal Sums of Powers',
+							item: 'https://powersums.jorisperrenet.com/'
+						},
+						{ '@type': 'ListItem', position: 2, name: 'Multigrade equations', item: ADDRESS }
+					]
+				}
+			]
+		}).replaceAll('<', '\\u003c')}</${'script'}>`
 	);
 </script>
 
 <svelte:head>
 	<title>{title}</title>
-	<meta
-		name="description"
-		content="Equal sums of like powers that hold for several powers at once: pick the powers and the numbers of terms."
-	/>
-	<link rel="canonical" href="https://powersums.jorisperrenet.com/multigrade/" />
+	<meta name="description" content={description} />
+	<link rel="canonical" href={ADDRESS} />
+	<!-- Only the full list is a page of its own; a selection is a view of it. -->
 	<meta
 		name="robots"
 		content={data.picked.length || data.page > 1 ? 'noindex,follow' : 'index,follow'}
 	/>
+	<meta property="og:title" content={title} />
+	<meta property="og:description" content={description} />
+	<meta property="og:site_name" content="Equal Sums of Powers" />
+	<meta property="og:url" content={ADDRESS} />
+	<meta property="og:image" content="https://powersums.jorisperrenet.com/powers-preview.png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -- JSON written by this page -->
+	{@html structuredData}
 </svelte:head>
 
-<!-- The picker and the grid link to every combination of powers and shapes. The
+<!-- The structured data is JSON written by this page. The picker and the grid link to every combination of powers and shapes. The
      links are marked nofollow so that crawlers do not walk through all of them.
      Their addresses are built by href() above, on resolve().
      The typeset equation is HTML from KaTeX. -->
@@ -240,7 +292,7 @@
 		</nav>
 	</SiteHeader>
 
-	<main class="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9" use:hoverNotes>
+	<main class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-9" use:hoverNotes>
 		<h1 class="font-serif text-2xl font-bold">
 			{#if data.shape}
 				Multigrades for k = {data.picked.join(', ')} with {data.shape[0]} against {data.shape[1]}
@@ -248,7 +300,7 @@
 			{:else if data.picked.length}
 				Multigrades for k = {data.picked.join(', ')}
 			{:else}
-				All multigrades
+				Multigrade equations
 			{/if}
 		</h1>
 		<p class="mt-1 mb-4 text-sm text-[#555]">
@@ -258,13 +310,18 @@
 					? 'this power and at least one more'
 					: 'all of these powers'}.
 			{:else}
-				Every solution on the site that holds for more than one power:
-				{data.total.toLocaleString('en-US')} in all. Pick powers above to narrow the list.
+				A multigrade is one set of terms that gives equal sums for several powers at once; the ideal
+				solutions of the Prouhet–Tarry–Escott problem are of this kind. Every solution on the site
+				that holds for more than one power is listed here:
+				{data.total.toLocaleString('en-US')} in all. Pick powers above to narrow the list, or read
+				<a href={resolve('/research/multigrade-identities/')} class="text-[#0645ad] hover:underline"
+					>the note on multigrade identities</a
+				>.
 			{/if}
 		</p>
 		{#if data.rows.length}
 			<div class="overflow-x-auto border border-[#aaa] bg-white">
-				<table class="w-full border-collapse text-sm" use:stickyHeader>
+				<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
 					<thead>
 						<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 							<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
@@ -273,7 +330,7 @@
 							>
 							<th class="min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
 							<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
-							<th class="min-w-44 px-2 py-1.5 font-bold whitespace-nowrap">Tools / sources</th>
+							<th class="px-2 py-1.5 font-bold whitespace-nowrap">Tools / sources</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -319,25 +376,24 @@
 								>
 								<td class="px-2 py-2 text-sm [overflow-wrap:anywhere]">
 									{#if row.path}
-										<a href={row.path} class="text-[#0645ad] hover:underline"
+										<a href={row.path} class="whitespace-nowrap text-[#0645ad] hover:underline"
 											>({row.exponent}, {row.left_count}, {row.right_count})</a
 										>
 									{:else}
-										<!-- As on the category pages: the tool or method by name, then the
-										     references as numbers; without a tool the first reference
-										     carries its title. -->
+										<!-- As on the category pages: the tool or method in words, then
+										     every reference as its number, with the title as a hover note. -->
 										{#if row.tool_text}{row.tool_text}{/if}
 										{#each row.resources as reference, index (reference.id)}
-											{@const titled = !index && !row.tool_text}
 											<a
 												href={resolve(`/references/#reference-${reference.id}`)}
-												title={titled ? undefined : reference.title}
+												data-note={reference.role === 'tool'
+													? reference.title
+													: `Source: ${reference.title}`}
 												class={[
-													titled ? '' : 'ml-1',
-													titled || reference.role === 'tool'
-														? 'text-[#0645ad] hover:underline'
-														: 'text-[#555] hover:underline'
-												]}>[{reference.number}]{titled ? ` ${reference.title}` : ''}</a
+													'hover-note cursor-pointer',
+													index || row.tool_text ? 'ml-1' : '',
+													reference.role === 'tool' ? 'text-[#0645ad]' : 'text-[#555]'
+												]}>[{reference.number}]</a
 											>
 										{/each}
 									{/if}

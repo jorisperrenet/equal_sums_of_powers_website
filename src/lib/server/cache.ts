@@ -1,8 +1,9 @@
-import { version as buildVersion } from '$app/environment';
-
-// Cached entries never go stale: the key carries site_version.version, which
-// triggers bump on every change to displayed data (migration 0027), and the
-// build version, so a deploy never serves results shaped for older code.
+// Cached entries never go stale: the key carries the version of the data, which
+// triggers raise on every change to what is shown (migrations 0027 and 0082),
+// and a fingerprint of the server-side code (__DATA_SHAPE__, vite.config.ts),
+// so that results shaped by older code are never read by newer code. A deploy
+// that leaves the server code alone keeps every entry: its pages are rendered
+// again from the cached results without a single row read from the database.
 // Entries for older versions are simply never requested again and age out.
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
@@ -16,12 +17,16 @@ export type QueryCache = <T>(key: string, compute: () => Promise<T>) => Promise<
 //
 // With `power` the entries are kept under the version of that power (migration
 // 0082) and outlive changes to the other powers. A category page uses it for
-// everything it reads.
+// everything it reads. With 'research' they are kept under research_version
+// (migration 0055), for what comes from the research posts.
+// With 'categories' or 'multigrade' they are kept under the version of that
+// name in page_versions (migration 0087).
 export function createQueryCache(
 	platform: App.Platform | undefined,
 	origin: string,
-	power?: number | null
+	power?: number | 'research' | 'categories' | 'multigrade' | null
 ): QueryCache {
+	const scope = typeof power === 'string' ? `${power}-` : power ? `power-${power}-` : '';
 	const cache = platform?.caches?.default;
 	const db = platform?.env.DB;
 	let dataVersion: Promise<number | null> | undefined;
@@ -29,16 +34,20 @@ export function createQueryCache(
 	return async (key, compute) => {
 		if (!cache || !db) return compute();
 		dataVersion ??= (
-			power
-				? db.prepare('SELECT version FROM power_versions WHERE exponent = ?').bind(power)
-				: db.prepare('SELECT version FROM site_version WHERE id = 1')
+			power === 'research'
+				? db.prepare('SELECT version FROM research_version WHERE id = 1')
+				: power === 'categories' || power === 'multigrade'
+					? db.prepare('SELECT version FROM page_versions WHERE name = ?').bind(power)
+					: power
+						? db.prepare('SELECT version FROM power_versions WHERE exponent = ?').bind(power)
+						: db.prepare('SELECT version FROM site_version WHERE id = 1')
 		)
 			.first<number>('version')
 			.catch(() => null);
 		const version = await dataVersion;
 		if (version === null) return compute();
 
-		const cacheKey = `${origin}/__cache/${buildVersion}/${power ? `power-${power}-` : ''}${version}/${key}`;
+		const cacheKey = `${origin}/__cache/${__DATA_SHAPE__}/${scope}${version}/${key}`;
 		const hit = await cache.match(cacheKey);
 		if (hit) return hit.json();
 

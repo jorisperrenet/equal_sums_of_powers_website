@@ -3,49 +3,56 @@ import { createQueryCache } from '$lib/server/cache';
 
 export const GET: RequestHandler = async ({ platform, url }) => {
 	const db = platform?.env.DB;
-	const cached = createQueryCache(platform, url.origin);
+	// The list changes only when a category gets its first solution (or the set
+	// of categories changes), so it is kept under that version and survives the
+	// arrival of every other solution.
+	const cached = createQueryCache(platform, url.origin, 'categories');
 	const rows = db
-		? await cached('sitemap', () =>
-				db
-					.prepare(
-						`SELECT id, exponent, submission_count
-				 FROM categories
-				 ORDER BY exponent DESC, id`
+		? await cached('sitemap', async () => {
+				const found = await db
+					.prepare(`SELECT id, exponent FROM categories WHERE submission_count > 0`)
+					.all<{ id: string; exponent: number }>();
+				// Sorted here: sorting in the query would read the table twice.
+				return {
+					results: found.results.sort(
+						(left, right) => right.exponent - left.exponent || left.id.localeCompare(right.id)
 					)
-					.all<{
-						id: string;
-						exponent: number;
-						submission_count: number;
-					}>()
-			)
+				};
+			})
 		: { results: [] };
 	const urls = [
 		'https://powersums.jorisperrenet.com/',
+		'https://powersums.jorisperrenet.com/multigrade/',
 		'https://powersums.jorisperrenet.com/references/',
 		'https://powersums.jorisperrenet.com/research/search-coverage/'
 	];
 	// Last-modified dates are known for research pages only (their latest revision).
 	const modified = new Map<string, string>();
-	for (const { id, exponent, submission_count } of rows.results) {
-		// A category without a solution has nothing for a search engine to show, and
-		// there are well over a thousand of them. It is listed once it has one.
-		if (!Number(submission_count)) continue;
+	// A category without a solution has nothing for a search engine to show, and
+	// there are well over a thousand of them. It is listed once it has one.
+	for (const { id, exponent } of rows.results) {
 		const path = `https://powersums.jorisperrenet.com/${exponent}${exponent === 1 ? 'st' : exponent === 2 ? 'nd' : exponent === 3 ? 'rd' : 'th'}-powers/${id}/`;
 		// Only the first page of a category is listed. Its later pages (?page=N) are
 		// reached through the paging links; listing hundreds of them here made search
 		// engines spend their visits on near-identical lists.
 		urls.push(path);
 	}
-	// Research posts change without bumping site_version, so they are read live.
+	// Research posts have a version of their own (migration 0055).
 	if (db) {
 		urls.push('https://powersums.jorisperrenet.com/research/');
-		const posts = await db
-			.prepare(
-				`SELECT p.slug, r.created_at AS edited_at
-				 FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
-				 WHERE p.state = 'published' ORDER BY p.slug`
-			)
-			.all<{ slug: string; edited_at: string }>();
+		const posts = await createQueryCache(
+			platform,
+			url.origin,
+			'research'
+		)('sitemap-posts', () =>
+			db
+				.prepare(
+					`SELECT p.slug, r.created_at AS edited_at
+					 FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
+					 WHERE p.state = 'published' ORDER BY p.slug`
+				)
+				.all<{ slug: string; edited_at: string }>()
+		);
 		for (const { slug, edited_at } of posts.results) {
 			const address = `https://powersums.jorisperrenet.com/research/${slug}/`;
 			urls.push(address);

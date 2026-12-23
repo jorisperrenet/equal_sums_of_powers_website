@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import katex from 'katex';
 import { createQueryCache } from '$lib/server/cache';
+import { contributorNames } from '$lib/server/contributors';
 import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
 import { parseAlso } from '$lib/multigrade';
@@ -71,16 +72,20 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		pageSize: PAGE_SIZE
 	};
 	if (!db) return empty;
-	const cached = createQueryCache(platform, url.origin);
+	// What the page lists is kept under its own version (migration 0087), which
+	// rises only when a multigrade changes; the bar of powers follows the site.
+	const cached = createQueryCache(platform, url.origin, 'multigrade');
+	const siteCached = createQueryCache(platform, url.origin);
+	const categoriesCached = createQueryCache(platform, url.origin, 'categories');
 
 	// The bar of powers, and the numbers of terms the categories of the largest
 	// picked power have: the grid needs no other power's categories.
-	const powers = await cached('powers', () => loadPowers(db));
+	const powers = await siteCached('powers', () => loadPowers(db));
 	const top = picked.length ? Math.max(...picked) : null;
 	const edges = categoryEdges(
 		top
 			? (
-					await cached(`equality-shapes/${top}`, () =>
+					await categoriesCached(`equality-shapes/${top}`, () =>
 						db
 							.prepare(
 								`SELECT exponent, left_count, right_count FROM categories
@@ -202,15 +207,26 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			const listed = (
 				await db
 					.prepare(
-						`SELECT id, source FROM multigrade_powers
+						`SELECT id, source, exponent, left_count, right_count FROM multigrade_powers
 						 WHERE power = ${lead} ${conditions.map((condition) => `AND ${condition}`).join(' ')}
 						 ORDER BY max_term ASC, discovered_at ASC, id ASC
 						 LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
 					)
-					.all<{ id: string; source: 's' | 'm' }>()
+					.all<{
+						id: string;
+						source: 's' | 'm';
+						exponent: number;
+						left_count: number;
+						right_count: number;
+					}>()
 			).results;
-			// The rows themselves, by id, from the store each one lives in.
-			const details = new Map<string, Row>();
+			// The rows themselves, by id, from the store each one lives in. Their
+			// largest power and numbers of terms are in the index already, and the
+			// contributors' names are read once each.
+			type Stored = Omit<Row, 'username' | 'exponent' | 'left_count' | 'right_count'> & {
+				contributor_id: number;
+			};
+			const details = new Map<string, Stored>();
 			const fetch = async (source: 's' | 'm', statement: (marks: string) => string) => {
 				const ids = listed.filter((row) => row.source === source).map((row) => row.id);
 				for (let start = 0; start < ids.length; start += 90) {
@@ -218,34 +234,44 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					const found = await db
 						.prepare(statement(chunk.map(() => '?').join(', ')))
 						.bind(...chunk)
-						.all<Row>();
+						.all<Stored>();
 					for (const row of found.results) details.set(row.id, row);
 				}
 			};
 			await fetch(
 				's',
 				(marks) =>
-					`SELECT s.id, s.category_id, c.exponent, c.left_count, c.right_count,
-					        s.left_terms, s.right_terms, s.also_exponents AS also,
-					        u.name AS username, s.discovered_at AS created_at, s.date_note,
-					        s.tool_text, NULL AS signed_terms
-					 FROM submissions s
-					 JOIN categories c ON c.id = s.category_id
-					 JOIN contributors u ON u.id = s.contributor_id
-					 WHERE s.id IN (${marks})`
+					`SELECT id, category_id, contributor_id, left_terms, right_terms,
+					        also_exponents AS also, discovered_at AS created_at, date_note,
+					        tool_text, NULL AS signed_terms
+					 FROM submissions WHERE id IN (${marks})`
 			);
 			await fetch(
 				'm',
 				(marks) =>
-					`SELECT m.id, NULL AS category_id, m.exponent, m.left_count, m.right_count,
-					        m.left_terms, m.right_terms, m.exponents AS also,
-					        u.name AS username, m.discovered_at AS created_at, m.date_note,
-					        m.tool_text, m.signed_terms
-					 FROM multigrades m
-					 JOIN contributors u ON u.id = m.contributor_id
-					 WHERE m.id IN (${marks})`
+					`SELECT id, NULL AS category_id, contributor_id, left_terms, right_terms,
+					        exponents AS also, discovered_at AS created_at, date_note,
+					        tool_text, signed_terms
+					 FROM multigrades WHERE id IN (${marks})`
 			);
-			return listed.flatMap((row) => details.get(row.id) ?? []);
+			const names = await contributorNames(
+				db,
+				[...details.values()].map((row) => row.contributor_id)
+			);
+			return listed.flatMap((row): Row[] => {
+				const stored = details.get(row.id);
+				if (!stored) return [];
+				const { contributor_id, ...rest } = stored;
+				return [
+					{
+						...rest,
+						exponent: row.exponent,
+						left_count: row.left_count,
+						right_count: row.right_count,
+						username: names.get(contributor_id) ?? ''
+					}
+				];
+			});
 		}
 	);
 
@@ -253,31 +279,33 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// as on the References page: by their place in the list of all references.
 	type RowReference = { id: number; number: number; title: string; role: 'tool' | 'source' };
 	const ownIds = rows.filter((row) => row.category_id === null).map((row) => row.id);
-	const resources = new Map<string, RowReference[]>();
-	if (ownIds.length) {
-		const all = await cached('reference-ids', () =>
-			db.prepare('SELECT id FROM resources ORDER BY id ASC').all<{ id: number }>()
-		);
-		const numbers = new Map(all.results.map((reference, index) => [reference.id, index + 1]));
-		for (let start = 0; start < ownIds.length; start += 90) {
-			const chunk = ownIds.slice(start, start + 90);
-			const linked = await db
-				.prepare(
-					`SELECT x.multigrade_id AS row_id, r.id, r.title, x.role
-					 FROM multigrade_resources x JOIN resources r ON r.id = x.resource_id
-					 WHERE x.multigrade_id IN (${chunk.map(() => '?').join(', ')})
-					 ORDER BY CASE x.role WHEN 'tool' THEN 0 ELSE 1 END, x.rowid DESC`
-				)
-				.bind(...chunk)
-				.all<{ row_id: string; id: number; title: string; role: 'tool' | 'source' }>();
-			for (const { row_id, id, title, role } of linked.results) {
-				resources.set(row_id, [
-					...(resources.get(row_id) ?? []),
-					{ id, number: numbers.get(id) ?? id, title, role }
-				]);
+	const resources = await cached(
+		`multigrade-references:${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
+		async () => {
+			const byRow: Record<string, RowReference[]> = {};
+			if (!ownIds.length) return byRow;
+			const all = await cached('reference-ids', () =>
+				db.prepare('SELECT id FROM resources ORDER BY id ASC').all<{ id: number }>()
+			);
+			const numbers = new Map(all.results.map((reference, index) => [reference.id, index + 1]));
+			for (let start = 0; start < ownIds.length; start += 90) {
+				const chunk = ownIds.slice(start, start + 90);
+				const linked = await db
+					.prepare(
+						`SELECT x.multigrade_id AS row_id, r.id, r.title, x.role
+						 FROM multigrade_resources x JOIN resources r ON r.id = x.resource_id
+						 WHERE x.multigrade_id IN (${chunk.map(() => '?').join(', ')})
+						 ORDER BY CASE x.role WHEN 'tool' THEN 0 ELSE 1 END, x.rowid DESC`
+					)
+					.bind(...chunk)
+					.all<{ row_id: string; id: number; title: string; role: 'tool' | 'source' }>();
+				for (const { row_id, id, title, role } of linked.results) {
+					(byRow[row_id] ??= []).push({ id, number: numbers.get(id) ?? id, title, role });
+				}
 			}
+			return byRow;
 		}
-	}
+	);
 
 	return {
 		...empty,
@@ -293,7 +321,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		rows: rows.map((row) => ({
 			...row,
 			path: row.category_id ? `${powerPath(row.exponent)}${row.category_id}/` : null,
-			resources: resources.get(row.id) ?? []
+			resources: resources[row.id] ?? []
 		})),
 		total
 	};
