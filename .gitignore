@@ -33,3 +33,6 @@ backup-*.sql
 
 # Local settings for wrangler dev
 .dev.vars
+
+# Hand-over files of searches (large; kept locally, not part of the site)
+/to-contribute/

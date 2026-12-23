@@ -32,6 +32,11 @@ To propose an edit to the database, create a new migration in `migrations/` and 
 pull request. Do not edit a migration that has already been applied. The migration will be reviewed
 and applied after the pull request is approved.
 
+The first migration, `0001_baseline.sql`, is the whole schema as it stood on 23 December 2026; the
+migrations before it were applied and collapsed into it. It holds no data: a fresh local database is
+empty until `npm run db:pull` copies production into it (which needs access to the Cloudflare
+account). Comments in the code that name a migration by an older number refer to one of those.
+
 Create and verify the migration locally with:
 
 ```sh
