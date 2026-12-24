@@ -16,8 +16,9 @@ import { powerOfRequest } from '$lib/server/power-version';
 // is kept under, so a cached page is never stale; pages of older versions are
 // simply never asked for again and age out.
 //
-// Only what every visitor sees alike is cached: GET requests for pages, the
-// sitemap and the CSV export, without the cookie of a signed-in editor. Form
+// Only what every visitor sees alike is cached: GET requests for pages and
+// for their data (in-page navigation), the sitemap and the CSV export, without
+// the cookie of a signed-in editor. Form
 // results, redirects, errors and other endpoints go the normal way. Without the Cache API (the dev
 // server, *.workers.dev) or before migration 0055 nothing is cached.
 
@@ -62,10 +63,6 @@ export async function cachedPage(
 	if (
 		!cache ||
 		request.method !== 'GET' ||
-		// In-page navigation asks for a page's data (…/__data.json). SvelteKit
-		// hands that request over with the address of the page itself, so without
-		// this line it would be answered with the cached HTML of the page.
-		event.isDataRequest ||
 		(NOT_A_PAGE.test(url.pathname) && !CACHED_FILES.has(url.pathname)) ||
 		[...url.searchParams.keys()].some((name) => name.startsWith('/')) ||
 		(request.headers.get('cookie') ?? '').includes(`${TOKEN_COOKIE}=`)
@@ -77,7 +74,16 @@ export async function cachedPage(
 
 	const parameters = new URLSearchParams(url.searchParams);
 	parameters.sort();
-	const key = `${url.origin}/__page/${buildVersion}/${version.site}/${version.research}${url.pathname}${parameters.size ? `?${parameters}` : ''}`;
+	// In-page navigation, and the pointer resting on a link, ask for a page's
+	// data (…/__data.json) and not for the page. SvelteKit hands that request
+	// over with the address of the page itself, so it is kept under a key of its
+	// own, with the list of loaders the browser asked for. Building the data is
+	// most of building the page; left out of the cache, every click and every
+	// hover built it again, and those were the requests that ran out of CPU time.
+	const data = event.isDataRequest
+		? `/__data/${new URL(request.url).searchParams.get('x-sveltekit-invalidated') ?? 'all'}`
+		: '';
+	const key = `${url.origin}/__page/${buildVersion}/${version.site}/${version.research}${data}${url.pathname}${parameters.size ? `?${parameters}` : ''}`;
 	// For scripts/measure-rows.mjs, on a developer's machine only: build the page
 	// although it is cached, as after a deploy.
 	const rebuild =
@@ -94,12 +100,20 @@ export async function cachedPage(
 	}
 
 	const response = await build();
+	const type = response.headers.get('content-type') ?? '';
 	if (
 		response.status !== 200 ||
-		!CACHED_TYPES.test(response.headers.get('content-type') ?? '') ||
+		!(data ? type.startsWith('application/json') : CACHED_TYPES.test(type)) ||
 		response.headers.has('set-cookie')
 	) {
 		return response;
+	}
+	// Data that is a redirect or an error is answered with 200 as well; only
+	// the data of a page is kept. (Inside a text of the page the quotes are
+	// escaped, so the second test cannot match one.)
+	if (data) {
+		const text = await response.clone().text();
+		if (!text.startsWith('{"type":"data"') || text.includes('"type":"error"')) return response;
 	}
 	const headers = new Headers(response.headers);
 	headers.set('cache-control', `public, max-age=${MAX_AGE_SECONDS}`);
