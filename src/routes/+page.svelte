@@ -776,9 +776,25 @@
 										: 'No solution yet'}{#if shown.note}. {shown.note}{/if}
 								</p>
 							{/if}
-							<div class="space-y-1 border-t border-[#e2e2dd] pt-1.5">
-								{@render categoryInfo()}
-							</div>
+							{#if data.viewedShape && !hoveredCategory}
+								<!-- A shape without a category: what is said of the category it
+								     was reached from (search coverage, notes, problems) is not
+								     about it, so the panel names the shape and nothing else. -->
+								<p class="leading-7">
+									<span class="text-base">{@html data.viewedShape.label}</span>
+									<span class="ml-2 text-base whitespace-nowrap"
+										>{@html data.viewedShape.equation}</span
+									>
+								</p>
+								<p class="text-[13px] text-[#555]">
+									No category in the archive: no solutions are accepted here, and no search is
+									recorded for it.
+								</p>
+							{:else if !data.viewedShape}
+								<div class="space-y-1 border-t border-[#e2e2dd] pt-1.5">
+									{@render categoryInfo()}
+								</div>
+							{/if}
 						</div>
 					</div>
 					{#if matrix.available}
