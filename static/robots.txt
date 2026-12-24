@@ -4,5 +4,10 @@ Allow: /
 # page; keeping crawlers off both halves the database work they cause.
 Disallow: /export.csv
 Disallow: /*?sort=date
+# The Multigrade page takes any combination of powers and numbers of terms:
+# a million addresses that list the same solutions. Only the page itself is
+# for crawlers. The reversed orders of a table are duplicates too.
+Disallow: /multigrade/?
+Disallow: /*order=
 
 Sitemap: https://powersums.jorisperrenet.com/sitemap.xml

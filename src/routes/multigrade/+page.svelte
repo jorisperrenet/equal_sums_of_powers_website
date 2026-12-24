@@ -183,7 +183,7 @@
 	<!-- Only the full list is a page of its own; a selection is a view of it. -->
 	<meta
 		name="robots"
-		content={data.picked.length || data.page > 1 ? 'noindex,follow' : 'index,follow'}
+		content={data.picked.length || data.page > 1 ? 'noindex,nofollow' : 'index,follow'}
 	/>
 	<meta property="og:title" content={title} />
 	<meta property="og:description" content={description} />

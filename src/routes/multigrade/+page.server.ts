@@ -6,7 +6,7 @@ import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
 import { parseAlso } from '$lib/multigrade';
 import { categoryEdges, gridRows, shapeAllowed } from '$lib/multigrade-limits';
-import { familiesForPowers, gradesForPowers } from '$lib/server/parameterizations';
+import { familiesForPowers, gradesForPowers, loadStepRows } from '$lib/server/parameterizations';
 import type { Family, Grade } from '$lib/parameterization';
 
 // The Multigrade page: every solution that holds for more than one power. It
@@ -205,14 +205,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// Which numbers of terms have a family that holds for all the picked powers
 	// (migration 0089). Each gets a cell of the grid, with or without a stored
 	// solution, so that its families can be opened from there.
-	const gridGrades =
+	// Every published shape is read once and kept (the category pages share the
+	// entry): a pick then costs no read of its own, however many there are.
+	const researchCached = createQueryCache(platform, url.origin, 'research');
+	const familyShapes =
 		picked.length >= 2
-			? await createQueryCache(
-					platform,
-					url.origin,
-					'research'
-				)(`parameterization-grades/${picked.join('.')}`, () => gradesForPowers(db, picked))
-			: ({} as Record<string, Grade>);
+			? (await researchCached('parameterization-steps', () => loadStepRows(db))).shapes
+			: [];
+	const gridGrades = gradesForPowers(familyShapes, picked);
 	if (picked.length >= 2) {
 		for (const [a, [from, to]] of gridRows(edges, picked)) {
 			for (let b = from; b <= to; b += 1) {
@@ -271,79 +271,84 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		...picked.map((power) => `powers LIKE '%,${power},%'`),
 		...(shape ? [`left_count = ${shape[0]}`, `right_count = ${shape[1]}`] : [])
 	];
-	const rows = await cached(
-		`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${largestFirst ? 'largest:' : ''}${page}`,
-		async () => {
-			const listed = (
-				await db
-					.prepare(
-						`SELECT id, source, exponent, left_count, right_count FROM multigrade_powers
+	// A pick without solutions, or a page past the last one, is answered from
+	// the counts above and reads nothing: most of the million possible picks
+	// are empty, and a crawler may ask for any of them.
+	const loadRows = () =>
+		cached(
+			`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${largestFirst ? 'largest:' : ''}${page}`,
+			async () => {
+				const listed = (
+					await db
+						.prepare(
+							`SELECT id, source, exponent, left_count, right_count FROM multigrade_powers
 						 WHERE power = ${lead} ${conditions.map((condition) => `AND ${condition}`).join(' ')}
 						 ORDER BY max_term ${direction}, discovered_at ${direction}, id ${direction}
 						 LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
-					)
-					.all<{
-						id: string;
-						source: 's' | 'm';
-						exponent: number;
-						left_count: number;
-						right_count: number;
-					}>()
-			).results;
-			// The rows themselves, by id, from the store each one lives in. Their
-			// largest power and numbers of terms are in the index already, and the
-			// contributors' names are read once each.
-			type Stored = Omit<Row, 'username' | 'exponent' | 'left_count' | 'right_count'> & {
-				contributor_id: number;
-			};
-			const details = new Map<string, Stored>();
-			const fetch = async (source: 's' | 'm', statement: (marks: string) => string) => {
-				const ids = listed.filter((row) => row.source === source).map((row) => row.id);
-				for (let start = 0; start < ids.length; start += 90) {
-					const chunk = ids.slice(start, start + 90);
-					const found = await db
-						.prepare(statement(chunk.map(() => '?').join(', ')))
-						.bind(...chunk)
-						.all<Stored>();
-					for (const row of found.results) details.set(row.id, row);
-				}
-			};
-			await fetch(
-				's',
-				(marks) =>
-					`SELECT id, category_id, contributor_id, left_terms, right_terms,
+						)
+						.all<{
+							id: string;
+							source: 's' | 'm';
+							exponent: number;
+							left_count: number;
+							right_count: number;
+						}>()
+				).results;
+				// The rows themselves, by id, from the store each one lives in. Their
+				// largest power and numbers of terms are in the index already, and the
+				// contributors' names are read once each.
+				type Stored = Omit<Row, 'username' | 'exponent' | 'left_count' | 'right_count'> & {
+					contributor_id: number;
+				};
+				const details = new Map<string, Stored>();
+				const fetch = async (source: 's' | 'm', statement: (marks: string) => string) => {
+					const ids = listed.filter((row) => row.source === source).map((row) => row.id);
+					for (let start = 0; start < ids.length; start += 90) {
+						const chunk = ids.slice(start, start + 90);
+						const found = await db
+							.prepare(statement(chunk.map(() => '?').join(', ')))
+							.bind(...chunk)
+							.all<Stored>();
+						for (const row of found.results) details.set(row.id, row);
+					}
+				};
+				await fetch(
+					's',
+					(marks) =>
+						`SELECT id, category_id, contributor_id, left_terms, right_terms,
 					        also_exponents AS also, discovered_at AS created_at, date_note,
 					        tool_text, NULL AS signed_terms
 					 FROM submissions WHERE id IN (${marks})`
-			);
-			await fetch(
-				'm',
-				(marks) =>
-					`SELECT id, NULL AS category_id, contributor_id, left_terms, right_terms,
+				);
+				await fetch(
+					'm',
+					(marks) =>
+						`SELECT id, NULL AS category_id, contributor_id, left_terms, right_terms,
 					        exponents AS also, discovered_at AS created_at, date_note,
 					        tool_text, signed_terms
 					 FROM multigrades WHERE id IN (${marks})`
-			);
-			const names = await contributorNames(
-				db,
-				[...details.values()].map((row) => row.contributor_id)
-			);
-			return listed.flatMap((row): Row[] => {
-				const stored = details.get(row.id);
-				if (!stored) return [];
-				const { contributor_id, ...rest } = stored;
-				return [
-					{
-						...rest,
-						exponent: row.exponent,
-						left_count: row.left_count,
-						right_count: row.right_count,
-						username: names.get(contributor_id) ?? ''
-					}
-				];
-			});
-		}
-	);
+				);
+				const names = await contributorNames(
+					db,
+					[...details.values()].map((row) => row.contributor_id)
+				);
+				return listed.flatMap((row): Row[] => {
+					const stored = details.get(row.id);
+					if (!stored) return [];
+					const { contributor_id, ...rest } = stored;
+					return [
+						{
+							...rest,
+							exponent: row.exponent,
+							left_count: row.left_count,
+							right_count: row.right_count,
+							username: names.get(contributor_id) ?? ''
+						}
+					];
+				});
+			}
+		);
+	const rows = total > (page - 1) * PAGE_SIZE ? await loadRows() : [];
 
 	// The references of the rows that come from the multigrade table, numbered
 	// as on the References page: by their place in the list of all references.
@@ -387,12 +392,9 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		// The infinite families that hold for all the picked powers (migration 0089).
 		parameterizations:
 			picked.length >= 2
-				? await createQueryCache(
-						platform,
-						url.origin,
-						'research'
-					)(`parameterizations/${picked.join('.')}:${shape?.join('.') ?? ''}`, () =>
-						familiesForPowers(db, platform?.ctx, picked, shape)
+				? await researchCached(
+						`parameterizations/${picked.join('.')}:${shape?.join('.') ?? ''}`,
+						() => familiesForPowers(db, platform?.ctx, picked, shape, familyShapes)
 					)
 				: [],
 		gridGrades,

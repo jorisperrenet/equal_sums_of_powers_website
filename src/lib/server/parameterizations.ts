@@ -230,30 +230,42 @@ export async function familiesForCategory(
 
 // The families that hold for all the picked powers, with the given numbers of
 // terms when a shape is picked. Without a shape they are listed by name only.
+// Whether a stored list of powers, ",1s,2,4,6,", holds every picked power as
+// written: what `powers LIKE '%,2,%'` asks for each of them.
+function holdsAll(stored: string, picked: number[]) {
+	const tokens = stored.split(',');
+	return picked.every((power) => tokens.includes(String(power)));
+}
+
+// `shapes` is the list of every published shape (loadStepRows), which a caller
+// keeps in its cache: the Multigrade page has a million possible picks, and
+// with the list none of them reads the table of shapes again.
 export async function familiesForPowers(
 	db: D1Database,
 	context: Context,
 	powers: number[],
-	shape: [number, number] | null
+	shape: [number, number] | null,
+	shapes: StepRows['shapes']
 ): Promise<Family[]> {
 	if (!powers.length) return [];
-	const conditions = powers.map(() => 's.powers LIKE ?');
-	const values: (string | number)[] = powers.map((power) => `%,${power},%`);
 	const [left, right] = shape ? [...shape].sort((a, b) => a - b) : [0, 0];
-	if (shape) {
-		conditions.push('s.left_count = ?', 's.right_count = ?');
-		values.push(left, right);
-	}
+	const posts = [
+		...new Set(
+			shapes
+				.filter(
+					(row) => holdsAll(row.powers, powers) && (!shape || (row.a === left && row.b === right))
+				)
+				.map((row) => Number(row.post_id))
+		)
+	].filter(Number.isSafeInteger);
+	if (!posts.length) return [];
 	const rows = await rowsOrNone(
 		db
 			.prepare(
 				`SELECT ${COLUMNS} FROM ${TABLES}
-				 WHERE p.state = 'published' AND p.id IN (
-				   SELECT s.post_id FROM parameterization_shapes s
-				   WHERE ${conditions.join(' AND ')})
+				 WHERE p.state = 'published' AND p.id IN (${posts.join(', ')})
 				 ${ORDER} LIMIT 200`
 			)
-			.bind(...values)
 			.all<FamilyRow>()
 	);
 	if (!shape) return rows.map(listed);
@@ -761,25 +773,19 @@ export function ownShapesForPower(
 // For the grid of the Multigrade page: the best grade known for each pair of
 // numbers of terms among the families that hold for all the picked powers,
 // keyed "left,right" with left <= right.
-export async function gradesForPowers(
-	db: D1Database,
+export function gradesForPowers(
+	shapes: StepRows['shapes'],
 	powers: number[]
-): Promise<Record<string, Grade>> {
-	if (!powers.length) return {};
-	const rows = await rowsOrNone(
-		db
-			.prepare(
-				`SELECT s.left_count AS a, s.right_count AS b, MAX(pp.grade) AS grade
-				 FROM parameterization_shapes s
-				 JOIN post_parameterizations pp ON pp.post_id = s.post_id
-				 JOIN posts p ON p.id = s.post_id
-				 WHERE p.state = 'published' AND ${powers.map(() => 's.powers LIKE ?').join(' AND ')}
-				 GROUP BY s.left_count, s.right_count`
-			)
-			.bind(...powers.map((power) => `%,${power},%`))
-			.all<{ a: number; b: number; grade: Grade }>()
-	);
-	return Object.fromEntries(rows.map((row) => [`${row.a},${row.b}`, row.grade]));
+): Record<string, Grade> {
+	const grades: Record<string, Grade> = {};
+	if (!powers.length) return grades;
+	for (const row of shapes) {
+		if (!holdsAll(row.powers, powers)) continue;
+		const key = `${row.a},${row.b}`;
+		// The best grade of the cell, as MAX(grade) gave it.
+		if (!grades[key] || row.grade > grades[key]) grades[key] = row.grade;
+	}
+	return grades;
 }
 
 // The typeset text of one published family, for the box that opens it in place.
