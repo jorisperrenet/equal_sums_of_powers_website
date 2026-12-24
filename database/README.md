@@ -1,7 +1,7 @@
 # The database
 
 Written by `scripts/describe-database.mjs` (`npm run db:describe`) from the migrations; do not edit.
-It describes the database after migrations 0001 to 0001: 27 tables, 21 indexes, 114 triggers.
+It describes the database after migrations 0001 to 0002: 27 tables, 22 indexes, 114 triggers.
 The full definitions are in [schema.sql](schema.sql).
 
 ## What a change sets in motion

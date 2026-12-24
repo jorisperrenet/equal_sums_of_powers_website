@@ -1,6 +1,6 @@
 -- The database after every migration. Written by scripts/describe-database.mjs;
 -- do not edit. The migrations in migrations/ are the source of truth.
--- Migrations: 0001 to 0001.
+-- Migrations: 0001 to 0002.
 
 -- ======================================================================
 -- categories
@@ -139,6 +139,9 @@ CREATE TABLE multigrades (
   signed_terms TEXT CHECK (signed_terms IS NULL OR json_valid(signed_terms)),
   UNIQUE (left_terms, right_terms)
 );
+
+-- migration 0002
+CREATE INDEX multigrades_by_date ON multigrades(discovered_at DESC, id DESC);
 
 -- migration 0001
 CREATE INDEX multigrades_by_size ON multigrades(max_term, discovered_at, id);

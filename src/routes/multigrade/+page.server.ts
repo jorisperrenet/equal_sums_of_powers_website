@@ -202,6 +202,17 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		row.set(b, { b, count: found?.count ?? 0, within, sets: [...(found?.sets ?? [])].sort() });
 		cellsOf.set(a, row);
 	};
+	// Which numbers of terms have a family that holds for all the picked powers
+	// (migration 0089). Each gets a cell of the grid, with or without a stored
+	// solution, so that its families can be opened from there.
+	const gridGrades =
+		picked.length >= 2
+			? await createQueryCache(
+					platform,
+					url.origin,
+					'research'
+				)(`parameterization-grades/${picked.join('.')}`, () => gradesForPowers(db, picked))
+			: ({} as Record<string, Grade>);
 	if (picked.length >= 2) {
 		for (const [a, [from, to]] of gridRows(edges, picked)) {
 			for (let b = from; b <= to; b += 1) {
@@ -209,6 +220,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			}
 		}
 		for (const key of perShape.keys()) {
+			const [a, b] = key.split(',').map(Number);
+			if (!cellsOf.get(a)?.has(b)) put(a, b, shapeAllowed(edges, picked, a, b));
+		}
+		for (const key of Object.keys(gridGrades)) {
 			const [a, b] = key.split(',').map(Number);
 			if (!cellsOf.get(a)?.has(b)) put(a, b, shapeAllowed(edges, picked, a, b));
 		}
@@ -380,15 +395,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 						familiesForPowers(db, platform?.ctx, picked, shape)
 					)
 				: [],
-		// Which numbers of terms have such a family, for the grid.
-		gridGrades:
-			picked.length >= 2
-				? await createQueryCache(
-						platform,
-						url.origin,
-						'research'
-					)(`parameterization-grades/${picked.join('.')}`, () => gradesForPowers(db, picked))
-				: ({} as Record<string, Grade>),
+		gridGrades,
 		powers,
 		counts,
 		grid,

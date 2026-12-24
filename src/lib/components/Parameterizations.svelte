@@ -7,8 +7,10 @@
 	// The infinite families known for what the page shows: one folded line, and
 	// under it one folded entry per family with its formulas. `subject` names
 	// what they parameterize, for the line that introduces them.
-	// `prominent` shows them as a section of the page: a framed box that starts
-	// open, with the families listed under a heading. It still folds away.
+	// `prominent` shows them as a section of the page: a framed box with the
+	// families listed under a heading. It starts folded, so that the solutions
+	// of the page come first, unless `expanded` says the families are all the
+	// page has to show.
 	// `derived` is a family that follows from a recorded one of another shape
 	// (src/lib/server/parameterizations.ts); it is shown, for the power `power`,
 	// when the page has no family of its own.
@@ -16,12 +18,14 @@
 		families,
 		subject,
 		prominent = false,
+		expanded = false,
 		derived = null,
 		power
 	}: {
 		families: Family[];
 		subject: string;
 		prominent?: boolean;
+		expanded?: boolean;
 		derived?: DerivedFamily | null;
 		power?: number;
 	} = $props();
@@ -64,7 +68,7 @@
 			'parameterizations min-w-0 text-sm leading-6 text-[#333]',
 			prominent && 'prominent mb-4 border border-[#888] bg-[#fbfbf8] px-3 py-2'
 		]}
-		open={prominent}
+		open={expanded}
 	>
 		<summary
 			class={prominent
@@ -138,7 +142,7 @@
 	<!-- No family of its own, but one follows from a recorded family. -->
 	<details
 		class="parameterizations prominent mb-4 min-w-0 border border-[#888] bg-[#fbfbf8] px-3 py-2 text-sm leading-6 text-[#333]"
-		open
+		open={expanded}
 	>
 		<summary class="cursor-pointer font-serif text-lg font-bold text-[#202020]">
 			Infinitely many solutions are known, derived from another category

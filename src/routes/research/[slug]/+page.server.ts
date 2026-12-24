@@ -3,7 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { indexNow } from '$lib/server/indexnow';
 import { notify } from '$lib/server/notify';
 import { renderMarkdown, renderTitle, titleText } from '$lib/markdown';
-import { renderedPage } from '$lib/server/rendering';
+import { cachedCategoryPaths, renderedPage } from '$lib/server/rendering';
 import { createQueryCache } from '$lib/server/cache';
 import { parameterizationOf } from '$lib/server/parameterizations';
 import {
@@ -65,7 +65,12 @@ export const load: PageServerLoad = async (event) => {
 			.first<{ n: number }>()
 	]);
 	const [page, related, parameterization] = await Promise.all([
-		renderedPage(db, event.platform?.ctx, revision),
+		renderedPage(
+			db,
+			event.platform?.ctx,
+			revision,
+			cachedCategoryPaths(db, event.platform, event.url.origin)
+		),
 		loadRelatedPosts(db, post.id, editor !== null),
 		// Its grade and shapes when the page is a parameterization (migration 0089).
 		post.kind === 'note' ? parameterizationOf(db, post.id) : null

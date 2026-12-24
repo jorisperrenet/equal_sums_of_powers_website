@@ -21,6 +21,8 @@
 // On a wide screen the table is never made wider than its box. When not
 // everything fits on one line there, the contributor gets room for two lines,
 // the other columns their widths as above, and the identity all that is left.
+// The columns that may be broken then narrow further, to three lines an entry,
+// for as long as the longest identity does not fit on one line.
 
 const NARROW = 640;
 // The share of the screen the identity column may take; the width, in em, up
@@ -95,23 +97,28 @@ export function fitColumns(table: HTMLTableElement) {
 						Math.max(least[contributor], twoLines(natural[contributor]));
 		}
 		if (!narrow && identity >= 0) {
-			// On a wide screen the identity takes what the other columns leave. When
-			// that is less than its share, the columns that may be broken give up
-			// room, each in proportion to what it can spare, down to its longest word.
-			const wanted = Math.min(
-				natural[identity],
-				Math.max(least[identity], room * WIDE_IDENTITY_SHARE)
-			);
-			const others = sum(widths) - widths[identity];
-			const short = wanted - (room - others);
-			const slack = widths.map((width, index) =>
-				index === identity || UNBROKEN.has(names[index]) ? 0 : Math.max(0, width - least[index])
-			);
-			const spare = sum(slack);
-			if (short > 0 && spare > 0) {
+			// On a wide screen the identity takes what the other columns leave, and
+			// the columns that may be broken give up room for it, each in proportion
+			// to what it can spare. First down to three lines an entry, until the
+			// longest identity is on one line; then, if the identity still has less
+			// than its share, down to their longest word.
+			const give = (wanted: number, floor: (index: number) => number) => {
+				const short = wanted - (room - (sum(widths) - widths[identity]));
+				const slack = widths.map((width, index) =>
+					index === identity || UNBROKEN.has(names[index]) ? 0 : Math.max(0, width - floor(index))
+				);
+				const spare = sum(slack);
+				if (short <= 0 || spare <= 0) return;
 				const part = Math.min(1, short / spare);
 				slack.forEach((room, index) => (widths[index] -= room * part));
-			}
+			};
+			give(natural[identity], (index) =>
+				Math.max(least[index], (natural[index] / 3) * TWO_LINE_SLACK)
+			);
+			give(
+				Math.min(natural[identity], Math.max(least[identity], room * WIDE_IDENTITY_SHARE)),
+				(index) => least[index]
+			);
 		}
 		const rounded = widths.map(Math.ceil);
 		if (narrow && identity >= 0) {

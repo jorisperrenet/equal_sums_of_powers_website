@@ -24,7 +24,9 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 		'https://powersums.jorisperrenet.com/',
 		'https://powersums.jorisperrenet.com/multigrade/',
 		'https://powersums.jorisperrenet.com/references/',
-		'https://powersums.jorisperrenet.com/research/search-coverage/'
+		'https://powersums.jorisperrenet.com/research/search-coverage/',
+		// The overview of all families: a route of its own, not a research post.
+		'https://powersums.jorisperrenet.com/research/parameterizations/'
 	];
 	// Last-modified dates are known for research pages only (their latest revision).
 	const modified = new Map<string, string>();

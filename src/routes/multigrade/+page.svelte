@@ -58,6 +58,14 @@
 			renderTex = (tex) => katex.renderToString(tex, { throwOnError: false });
 		});
 	});
+	// The cell of the selected numbers of terms, to tell whether it takes solutions.
+	const selectedCell = $derived(
+		data.shape
+			? data.grid
+					.find((row) => row.a === data.shape?.[0])
+					?.cells.find((cell) => cell.b === data.shape?.[1])
+			: undefined
+	);
 	const solutions = (count: number) =>
 		count
 			? `${count.toLocaleString('en-US')} verified ${count === 1 ? 'solution' : 'solutions'}`
@@ -67,7 +75,13 @@
 	// shape, and otherwise the selection (typeset by the server).
 	const readout = $derived.by(() => {
 		if (!hovered || !renderTex) {
-			return { tex: data.readout, count: solutions(data.total) };
+			return {
+				tex: data.readout,
+				count:
+					selectedCell && !selectedCell.within && !data.total
+						? 'Takes no solutions; parameterizations only'
+						: solutions(data.total)
+			};
 		}
 		return {
 			tex: renderTex(
@@ -79,8 +93,10 @@
 				)
 			),
 			count:
-				solutions(hovered.count) +
-				(hovered.within
+				(hovered.count || hovered.within
+					? solutions(hovered.count)
+					: 'Takes no solutions; parameterizations only') +
+				(hovered.within || !hovered.count
 					? ''
 					: `. Listed because ${hovered.count === 1 ? 'it also holds' : 'they also hold'} for further powers, which allow this many terms.`)
 		};
@@ -288,14 +304,19 @@
 														</td>
 													{:else}
 														{@const current = data.shape?.[0] === row.a && data.shape?.[1] === b}
-														<td class="has" onmouseenter={() => (hovered = { a: row.a, ...cell })}
+														<!-- Without a solution: a yellow cell where solutions are taken, a
+														     grey dashed one where they are not and the cell is there only
+														     for its parameterizations. -->
+														<td
+															class={['has', !cell.within && 'families-only']}
+															onmouseenter={() => (hovered = { a: row.a, ...cell })}
 															><a
 																href={href(data.picked, current ? null : [row.a, b])}
 																data-sveltekit-noscroll
 																rel="nofollow"
 																aria-current={current ? 'true' : undefined}
-																aria-label={`${row.a} against ${b} terms: no solution yet${grade ? `, infinitely many known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})` : ''}`}
-																class={['empty', current && 'current', grade]}
+																aria-label={`${row.a} against ${b} terms: ${cell.within ? 'no solution yet' : 'takes no solutions'}${grade ? `, infinitely many known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})` : ''}`}
+																class={[cell.within && 'empty', current && 'current', grade]}
 															></a></td
 														>
 													{/if}
@@ -335,7 +356,9 @@
 			{/if}
 		</h1>
 		<p class="mt-1 mb-4 text-sm text-[#555]">
-			{#if data.picked.length}
+			{#if selectedCell && !selectedCell.within && !data.total}
+				No solutions are taken for these numbers of terms.
+			{:else if data.picked.length}
 				{data.total.toLocaleString('en-US')}
 				{data.total === 1 ? 'solution holds' : 'solutions hold'} for {data.picked.length === 1
 					? 'this power and at least one more'
@@ -355,6 +378,7 @@
 				families={data.parameterizations}
 				subject={data.shape ? 'this system of equations' : 'these powers together'}
 				prominent
+				expanded={!data.rows.length}
 			/>
 		</div>
 		{#if data.rows.length}
@@ -368,7 +392,7 @@
 							>
 							<th class="min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
 							<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
-							<th class="px-2 py-1.5 font-bold whitespace-nowrap">Tools / sources</th>
+							<th class="px-2 py-1.5 font-bold">Tools / sources</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -493,9 +517,16 @@
 			{/if}
 		{:else}
 			<p class="text-sm text-[#555]">
-				No solution is listed yet that holds for these powers{data.shape
-					? ` with ${data.shape[0]} against ${data.shape[1]} terms`
-					: ''}.
+				{#if selectedCell && !selectedCell.within}
+					The archive takes no solutions for these powers with {data.shape?.[0]} against
+					{data.shape?.[1]} terms: it lists none and accepts no submissions for them.
+					{#if data.parameterizations.length}Infinitely many are known, from the parameterizations
+						above.{/if}
+				{:else}
+					No solution is listed yet that holds for these powers{data.shape
+						? ` with ${data.shape[0]} against ${data.shape[1]} terms`
+						: ''}.
+				{/if}
 			</p>
 		{/if}
 	</main>

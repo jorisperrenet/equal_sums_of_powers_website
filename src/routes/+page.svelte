@@ -968,7 +968,7 @@
 								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
 								<th
 									class={[
-										'px-2 py-1.5 font-bold whitespace-nowrap',
+										'px-2 py-1.5 font-bold',
 										toolsWidth(data.recentResults)
 									]}>Tools / sources</th
 								>
@@ -980,10 +980,11 @@
 								<tr class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4]">
 									<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap">
 										<a
-											href={data.categoryPaths[result.category_id]}
+											href={result.multigrade?.href ?? data.categoryPaths[result.category_id]}
 											class="text-[#0645ad] hover:underline"
 										>
-											{result.notation ??
+											{result.multigrade?.label ??
+												result.notation ??
 												`(${result.exponent}, ${result.left_count}, ${result.right_count})`}
 										</a>
 									</td>
@@ -1039,6 +1040,7 @@
 					power={data.categories[0]?.exponent}
 					subject="this equation"
 					prominent
+					expanded
 				/>
 			</section>
 		{:else}
@@ -1284,7 +1286,7 @@
 									>
 									<th
 										class={[
-											'px-2 py-1.5 font-bold whitespace-nowrap',
+											'px-2 py-1.5 font-bold',
 											toolsWidth(data.submissions)
 										]}>Tools / sources</th
 									>

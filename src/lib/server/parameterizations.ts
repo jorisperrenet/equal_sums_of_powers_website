@@ -90,7 +90,12 @@ async function rowsOrNone<Row>(query: Promise<{ results: Row[] }>): Promise<Row[
 
 // The families with the typeset text of their pages: the stored renderings in
 // one read, and a few pages typeset now where there is none yet.
-async function withText(db: D1Database, context: Context, rows: FamilyRow[]): Promise<Family[]> {
+async function withText(
+	db: D1Database,
+	context: Context,
+	rows: FamilyRow[],
+	cachedPaths?: () => ReturnType<typeof loadCategoryPaths>
+): Promise<Family[]> {
 	if (!rows.length) return [];
 	const marks = rows.map(() => '?').join(', ');
 	const stored = await rowsOrNone(
@@ -111,7 +116,7 @@ async function withText(db: D1Database, context: Context, rows: FamilyRow[]): Pr
 	}
 	// Read once however many of the families are typeset in this request.
 	let loaded: ReturnType<typeof loadCategoryPaths> | undefined;
-	const paths = () => (loaded ??= loadCategoryPaths(db));
+	const paths = () => (loaded ??= (cachedPaths ?? (() => loadCategoryPaths(db)))());
 	let budget = TYPESET_PER_REQUEST;
 	const families: Family[] = [];
 	for (const row of rows) {
@@ -736,22 +741,13 @@ export async function gradesWithDerivedForPower(
 // best grade, keyed "left,right". The grid of the power gives each a cell even
 // where the site has no category, so that those families can be found there;
 // families for several powers are found on the Multigrade page.
-export async function ownShapesForPower(
-	db: D1Database,
+export function ownShapesForPower(
+	stepShapes: StepRows['shapes'],
 	exponent: number
-): Promise<Record<string, Grade>> {
-	const rows = await rowsOrNone(
-		db
-			.prepare(
-				`SELECT s.powers, s.left_count AS a, s.right_count AS b, pp.grade
-				 FROM parameterization_shapes s
-				 JOIN post_parameterizations pp ON pp.post_id = s.post_id
-				 JOIN posts p ON p.id = s.post_id
-				 WHERE p.state = 'published' AND s.powers LIKE ?`
-			)
-			.bind(`%,${exponent},`)
-			.all<{ powers: string; a: number; b: number; grade: Grade }>()
-	);
+): Record<string, Grade> {
+	// From the rows every category page already shares (loadStepRows): a query
+	// of its own read the three tables once more for every power.
+	const rows = stepShapes.filter((row) => row.powers.endsWith(`,${exponent},`));
 	const shapes: Record<string, Grade> = {};
 	for (const row of rows) {
 		// A power that holds only with signs beside it is no second power.
@@ -790,7 +786,8 @@ export async function gradesForPowers(
 export async function familyText(
 	db: D1Database,
 	context: Context,
-	slug: string
+	slug: string,
+	cachedPaths?: () => ReturnType<typeof loadCategoryPaths>
 ): Promise<string | null> {
 	const rows = await rowsOrNone(
 		db
@@ -798,6 +795,6 @@ export async function familyText(
 			.bind(slug)
 			.all<FamilyRow>()
 	);
-	const [family] = await withText(db, context, rows);
+	const [family] = await withText(db, context, rows, cachedPaths);
 	return family?.html ?? null;
 }

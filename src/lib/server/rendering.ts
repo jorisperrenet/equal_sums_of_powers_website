@@ -3,6 +3,7 @@
 // from the database afterwards: typesetting a long note on every request
 // exceeded the Worker's CPU limit.
 import type { D1Database } from '@cloudflare/workers-types';
+import { createQueryCache } from '$lib/server/cache';
 import {
 	RENDER_VERSION,
 	categoryPathsFrom,
@@ -84,6 +85,24 @@ export async function loadCategoryPaths(db: D1Database) {
 		)
 		.all<{ id: string; exponent: number; left_count: number; right_count: number }>();
 	return categoryPathsFrom(categories.results);
+}
+
+// The same addresses from the cache of the data center, kept until a category
+// is added. A page that has to be typeset again (a new revision, or all pages
+// after RENDER_VERSION rises) then reads a version number and not the two
+// thousand rows; without this, typesetting every page once after such a deploy
+// read over two million rows.
+export function cachedCategoryPaths(
+	db: D1Database,
+	platform: App.Platform | undefined,
+	origin: string
+): () => ReturnType<typeof loadCategoryPaths> {
+	return () =>
+		createQueryCache(
+			platform,
+			origin,
+			'categories'
+		)('render-category-paths', () => loadCategoryPaths(db));
 }
 
 export async function renderedPage(

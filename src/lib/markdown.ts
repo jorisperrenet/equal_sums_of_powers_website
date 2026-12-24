@@ -5,6 +5,7 @@ import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs';
 import type Token from 'markdown-it/lib/token.mjs';
 import katex from 'katex';
 import { slugify } from './heading-ids';
+import { layoutIdentity } from './identity-layout';
 
 // NOTE: rendered pages are stored (migration 0051). After any change to the
 // output of this file, raise RENDER_VERSION in render-core.ts.
@@ -15,7 +16,9 @@ import { slugify } from './heading-ids';
 
 function renderMath(source: string, displayMode: boolean): string {
 	try {
-		return katex.renderToString(source, { displayMode, throwOnError: false, strict: 'ignore' });
+		// A displayed identity of a parameterization is laid out in one grid format.
+		const tex = displayMode ? layoutIdentity(source) : source;
+		return katex.renderToString(tex, { displayMode, throwOnError: false, strict: 'ignore' });
 	} catch {
 		return `<code>${source.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</code>`;
 	}

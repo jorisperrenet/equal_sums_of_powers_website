@@ -33,7 +33,7 @@ import {
 	gradesWithDerivedForPower,
 	type DerivedFamily
 } from '$lib/server/parameterizations';
-import type { Family } from '$lib/parameterization';
+import { parsePowers, parseSigned, shapeLabel, type Family } from '$lib/parameterization';
 import { AUTO_CATEGORY } from '$lib/auto-category';
 import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 import { matchCategories, shapeOf, type CategoryMatch } from '$lib/server/auto-category';
@@ -103,6 +103,9 @@ type RecentSubmissionRow = SubmissionRow & {
 	right_count: number;
 	format: 'equality' | 'near_miss' | 'target';
 	notation: string | null;
+	// For a multigrade without a category: its shape as written, ((k=2,3), 2, 4),
+	// and its place on the Multigrade page.
+	multigrade?: { label: string; href: string };
 };
 
 type PageStart = {
@@ -594,7 +597,45 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					 ORDER BY s.discovered_at DESC, s.id DESC, ${REFERENCE_LINK_ORDER}`
 					)
 					.all<JoinedRow<RecentSubmissionRow>>();
-				return { results: foldReferences(joined.results) };
+				// The newest multigrades without a category, from their own table
+				// (the index of migration 0002 keeps this at 30 rows).
+				const loose = await db
+					.prepare(
+						`SELECT m.id, '' AS category_id, contributor.name AS username,
+					 m.left_terms, m.right_terms,
+					 m.tool_text AS tool_name,
+					 m.discovered_at AS created_at, m.date_note,
+					 m.exponent, m.left_count, m.right_count,
+					 'equality' AS format, NULL AS notation, m.exponents,
+					 mr.resource_id AS reference_id, mr.role AS reference_role
+					 FROM (SELECT * FROM multigrades
+					       ORDER BY discovered_at DESC, id DESC LIMIT 30) m
+					 JOIN contributors contributor ON contributor.id = m.contributor_id
+					 LEFT JOIN multigrade_resources mr ON mr.multigrade_id = m.id
+					 ORDER BY m.discovered_at DESC, m.id DESC, ${REFERENCE_LINK_ORDER.replaceAll('str.', 'mr.')}`
+					)
+					.all<JoinedRow<RecentSubmissionRow> & { exponents: string }>();
+				const multigrades = foldReferences(loose.results).map(({ exponents, ...row }) => {
+					const powers = parsePowers(exponents);
+					const signed = parseSigned(exponents);
+					const shape = { powers, signed, left: row.left_count, right: row.right_count };
+					const picked = powers.filter((power) => !signed.includes(power));
+					return {
+						...row,
+						multigrade: {
+							label: shapeLabel(shape),
+							href: `/multigrade/?k=${picked.join(',')}&shape=${row.left_count},${row.right_count}`
+						}
+					};
+				});
+				const newest = [...foldReferences(joined.results), ...multigrades]
+					.sort((left, right) =>
+						left.created_at === right.created_at
+							? right.id.localeCompare(left.id)
+							: right.created_at.localeCompare(left.created_at)
+					)
+					.slice(0, 30);
+				return { results: newest };
 			})
 		: { results: [] as RecentSubmissionRow[] };
 	// What the search claims say about this category: how many there are, and
@@ -726,8 +767,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		// grid even without a category.
 		familyShapes:
 			!showRecent && power
-				? await researchCached(`parameterization-own-shapes/${power}`, () =>
-						ownShapesForPower(db, power)
+				? await researchCached(`parameterization-own-shapes/${power}`, async () =>
+						ownShapesForPower((await stepRows()).shapes, power)
 					)
 				: ({} as Record<string, string>),
 		viewedShape: await (async (): Promise<ViewedShape | null> => {

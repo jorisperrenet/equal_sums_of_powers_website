@@ -12,7 +12,7 @@ import {
 
 // Raise this whenever the renderer's output changes (markdown.ts, KaTeX): the
 // stored pages of an older version are then ignored and rendered again.
-export const RENDER_VERSION = 1;
+export const RENDER_VERSION = 2;
 
 export const EXCERPT_LENGTH = 170;
 
