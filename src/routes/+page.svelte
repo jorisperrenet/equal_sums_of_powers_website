@@ -59,6 +59,20 @@
 	let kFamilyCount = $derived(
 		data.families.filter((family) => family.k !== EQUAL_TERMS_FAMILY).length
 	);
+	// Whether the grid also has the cells without a category, where only
+	// parameterizations are known. Off for a first visit: the grid is then the
+	// categories of the archive and nothing else. The choice is kept in the
+	// browser; a visitor who is looking at such a cell sees them regardless.
+	const GRID_FAMILIES = 'grid-parameterizations';
+	let gridFamilies = $state(false);
+	function setGridFamilies(shown: boolean) {
+		gridFamilies = shown;
+		try {
+			localStorage.setItem(GRID_FAMILIES, shown ? '1' : '0');
+		} catch {
+			// Not kept; the choice still holds while the page is open.
+		}
+	}
 	// The categories of the power being read (the server sends only those) and
 	// their selector.
 	let selectedExponentGroup = $derived(
@@ -204,6 +218,11 @@
 	);
 
 	onMount(async () => {
+		try {
+			gridFamilies = localStorage.getItem(GRID_FAMILIES) === '1';
+		} catch {
+			// Storage may be refused: the grid then shows the categories only.
+		}
 		import('katex').then(({ default: katex }) => {
 			renderTex = (tex) => katex.renderToString(tex, { throwOnError: false });
 		});
@@ -296,14 +315,14 @@
 					!coveredNearMiss(category, placed))
 		);
 		const cells = new Map(placed.map((category) => [key(category), category]));
-		// Numbers of terms that have a parameterization for this power alone and no
-		// category: a cell that only shows the families, since nothing can be sent
+		// Numbers of terms that have a parameterization giving solutions of this
+		// power and no category: a cell that only shows the families, since nothing can be sent
 		// in for it. Shapes far to the right of the grid are left out, so that a
 		// family with forty terms does not stretch it; the list of all families
 		// has those.
 		const power = categories[0]?.exponent ?? 0;
 		const reach = Math.max(2 * power, ...placed.map((category) => category.right_count));
-		const families = new Map(
+		const available = new Map(
 			Object.entries(data.familyShapes ?? {})
 				.filter(([shape]) => !cells.has(shape))
 				.map(([shape, grade]) => {
@@ -312,6 +331,8 @@
 				})
 				.filter(([, shape]) => shape.b <= reach)
 		);
+		// Drawn when the visitor asked for them, or is looking at one.
+		const families = gridFamilies || data.viewedShape ? available : new Map<string, never>();
 		const extra = [...families.values()];
 		const rows = Array.from(
 			new Set([...placed.map((category) => category.left_count), ...extra.map(({ a }) => a)])
@@ -321,7 +342,7 @@
 		const columns = widths.length
 			? Array.from({ length: Math.max(...widths) - from + 1 }, (_, index) => from + index)
 			: [];
-		return { cells, families, rows, columns, chips };
+		return { cells, families, rows, columns, chips, available: available.size };
 	}
 
 	// A near miss (k, a, b; ±1) is an equal sum with a term 1 on one side or the
@@ -699,6 +720,10 @@
 															{@const power = data.categories[0]?.exponent}
 															{@const viewing =
 																data.viewedShape?.left === a && data.viewedShape?.right === b}
+															<!-- Solutions of this power with these numbers of terms that
+															     are on the Multigrade page, since they hold for lower
+															     powers too. -->
+															{@const stored = data.multigradeCounts?.[`${a},${b}`] ?? 0}
 															<td class="has families-only">
 																<!-- eslint-disable svelte/no-navigation-without-resolve -- built on resolve() -->
 																<a
@@ -706,10 +731,12 @@
 																	data-sveltekit-noscroll
 																	aria-current={viewing ? 'true' : undefined}
 																	class={[grade, viewing && 'current']}
-																	title={`(${power}, ${a}, ${b}): no category, but infinitely many solutions are known (${grade === 'family' ? 'parametric family' : 'elliptic curve'}). Click to show the parameterizations.`}
-																	aria-label={`(${power}, ${a}, ${b}): no category; parameterizations known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})`}
+																	title={`(${power}, ${a}, ${b}): no category, but infinitely many solutions are known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})${stored ? `; ${stored} that also hold for lower powers are on the Multigrade page` : ''}. Click to show the parameterizations.`}
+																	aria-label={`(${power}, ${a}, ${b}): no category; parameterizations known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})${stored ? `; ${stored} solutions on the Multigrade page` : ''}`}
 																	onmouseenter={() => (hoveredCategory = null)}
-																></a>
+																	data-length={stored ? shortCount(stored).length : undefined}
+																	>{stored ? shortCount(stored) : ''}</a
+																>
 															</td>
 															<!-- eslint-enable svelte/no-navigation-without-resolve -->
 														{:else}
@@ -754,6 +781,23 @@
 							</div>
 						</div>
 					</div>
+					{#if matrix.available}
+						<!-- On a line of its own under the grid: beside a grid of two columns
+						     there is no room for it, and a power without categories of equal
+						     sums has no grid until this is switched on. -->
+						<label class="mt-2 flex w-fit items-baseline gap-1.5 text-xs text-[#555]">
+							<input
+								type="checkbox"
+								checked={gridFamilies || Boolean(data.viewedShape)}
+								disabled={Boolean(data.viewedShape)}
+								onchange={(event) => setGridFamilies(event.currentTarget.checked)}
+							/>
+							<span
+								>Show parameterizations without a category
+								<span class="text-[#777]">({matrix.available})</span></span
+							>
+						</label>
+					{/if}
 				</div>
 			</nav>
 		{/if}
@@ -966,11 +1010,8 @@
 								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
 								<th class="min-w-40 border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
 								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
-								<th
-									class={[
-										'px-2 py-1.5 font-bold',
-										toolsWidth(data.recentResults)
-									]}>Tools / sources</th
+								<th class={['px-2 py-1.5 font-bold', toolsWidth(data.recentResults)]}
+									>Tools / sources</th
 								>
 							</tr>
 						</thead>
@@ -1018,6 +1059,9 @@
 				</div>
 			</section>
 		{:else if data.viewedShape}
+			<!-- Solutions of this equation kept on the Multigrade page. -->
+			{@const stored =
+				data.multigradeCounts?.[`${data.viewedShape.left},${data.viewedShape.right}`] ?? 0}
 			<section aria-labelledby="shape-heading">
 				<h1 id="shape-heading" class="overflow-x-auto text-xl leading-8 whitespace-nowrap">
 					{@html data.viewedShape.label}
@@ -1026,15 +1070,68 @@
 				<p
 					class="mt-2 mb-4 max-w-3xl border border-[#b8860b] bg-[#fdf8ea] px-3 py-2 text-sm leading-6"
 				>
-					The archive has no category for these numbers of terms: it lists no solutions of this
-					equation and accepts no submissions for it. Infinitely many solutions are known, from the
-					parameterizations below.
+					The archive has no category for these numbers of terms and accepts no submissions for this
+					equation. Infinitely many solutions are known, from the parameterizations below.
+					{#if stored}
+						<!-- eslint-disable svelte/no-navigation-without-resolve -- built on resolve() -->
+						<a
+							href={`${resolve('/multigrade/')}?k=${data.categories[0]?.exponent}&shape=${data.viewedShape.left},${data.viewedShape.right}`}
+							class="text-[#0645ad] hover:underline"
+							>{stored.toLocaleString('en')}
+							{stored === 1 ? 'solution is' : 'solutions are'} listed on the Multigrade page</a
+						>, where they are kept because they hold for lower powers as well.
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/if}
 					<a
 						href={data.categoryPaths[data.selectedCategory]}
 						data-sveltekit-noscroll
 						class="text-[#0645ad] hover:underline">Back to the category</a
 					>
 				</p>
+				{#if data.viewedShape.stored.length}
+					{@const power = data.categories[0]?.exponent}
+					<!-- The solutions the Multigrade page keeps for this equation: the
+					     smallest ones, with the powers each also holds for. -->
+					<div class="relative mb-4 overflow-x-auto border border-[#aaa] bg-white">
+						<table class="w-full border-collapse text-sm">
+							<thead class="border-b border-[#888] bg-[#e8e8e4] text-left">
+								<tr>
+									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
+									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
+										>Holds for <i>k</i> =</th
+									>
+									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
+									<th class="px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each data.viewedShape.stored as solution (`${solution.left}|${solution.right}`)}
+									<tr class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4]">
+										<td class="border-r border-[#ddd] px-2 py-1.5 font-serif break-words">
+											{#each solution.left as term, at (at)}{at ? ' + ' : ''}{term}<sup>{power}</sup
+												>{/each}
+											=
+											{#each solution.right as term, at (at)}{at ? ' + ' : ''}{term}<sup
+													>{power}</sup
+												>{/each}
+										</td>
+										<td class="border-r border-[#ddd] px-2 py-1.5 whitespace-nowrap"
+											>{solution.powers}</td
+										>
+										<td class="border-r border-[#ddd] px-2 py-1.5">{solution.contributor}</td>
+										<td class="px-2 py-1.5 whitespace-nowrap">{formatDate(solution.date)}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+						{#if stored > data.viewedShape.stored.length}
+							<p class="border-t border-[#ddd] px-2 py-1.5 text-xs text-[#555]">
+								The {data.viewedShape.stored.length} smallest of {stored.toLocaleString('en')}; the
+								Multigrade page has them all.
+							</p>
+						{/if}
+					</div>
+				{/if}
 				<Parameterizations
 					families={data.viewedShape.families}
 					power={data.categories[0]?.exponent}
@@ -1284,11 +1381,8 @@
 									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
 										>Date</th
 									>
-									<th
-										class={[
-											'px-2 py-1.5 font-bold',
-											toolsWidth(data.submissions)
-										]}>Tools / sources</th
+									<th class={['px-2 py-1.5 font-bold', toolsWidth(data.submissions)]}
+										>Tools / sources</th
 									>
 								</tr>
 							</thead>

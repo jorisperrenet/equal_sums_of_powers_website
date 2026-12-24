@@ -35,7 +35,11 @@ type FamilyRow = {
 
 const COLUMNS = `p.id, p.slug, p.state, pp.grade, r.id AS revision_id, r.title,
 	(SELECT group_concat(s2.powers || '|' || s2.left_count || '|' || s2.right_count, ';')
-	 FROM parameterization_shapes s2 WHERE s2.post_id = p.id) AS shapes`;
+	 FROM parameterization_shapes s2 WHERE s2.post_id = p.id AND s2.finite = 0) AS shapes`;
+// Everywhere but on the page of the family itself only the shapes count that
+// the family reaches infinitely often (finite = 0, migration 0009): a shape
+// reached at a few parameter values is a handful of solutions, not a family
+// of them, and marks no cell and lists the family nowhere.
 const TABLES = `post_parameterizations pp
 	JOIN posts p ON p.id = pp.post_id
 	JOIN post_revisions r ON r.id = p.current_revision_id`;
@@ -159,7 +163,7 @@ async function withShapeText(
 			.prepare(
 				`SELECT post_id AS id, powers, example_left, example_right, note
 				 FROM parameterization_shapes
-				 WHERE left_count = ? AND right_count = ? AND powers LIKE ?
+				 WHERE left_count = ? AND right_count = ? AND powers LIKE ? AND finite = 0
 				 ORDER BY length(powers) DESC`
 			)
 			.bind(left, right, powersLike)
@@ -215,7 +219,8 @@ export async function familiesForCategory(
 				`SELECT ${COLUMNS} FROM ${TABLES}
 				 WHERE p.state = 'published' AND p.id IN (
 				   SELECT s.post_id FROM parameterization_shapes s
-				   WHERE s.left_count = ? AND s.right_count = ? AND s.powers LIKE ?)
+				   WHERE s.left_count = ? AND s.right_count = ? AND s.powers LIKE ?
+				     AND s.finite = 0)
 				 ${ORDER}`
 			)
 			.bind(left, right, like)
@@ -287,7 +292,7 @@ export async function gradesForPower(
 				 FROM parameterization_shapes s
 				 JOIN post_parameterizations pp ON pp.post_id = s.post_id
 				 JOIN posts p ON p.id = s.post_id
-				 WHERE p.state = 'published' AND s.powers LIKE ?
+				 WHERE p.state = 'published' AND s.powers LIKE ? AND s.finite = 0
 				 GROUP BY s.left_count, s.right_count`
 			)
 			.bind(`%,${exponent},%`)
@@ -307,7 +312,9 @@ export async function allFamilies(db: D1Database, everyState: boolean): Promise<
 			)
 			.all<FamilyRow>()
 	);
-	return rows.map(listed);
+	// A page all of whose shapes are reached finitely often gives no infinite
+	// family: it is not in the list. An editor still sees it, to put it right.
+	return rows.map(listed).filter((family) => everyState || family.shapes.length);
 }
 
 // What makes a research page a parameterization, or null for any other page.
@@ -323,9 +330,9 @@ export async function parameterizationOf(
 		if (!row) return null;
 		const shapes = await db
 			.prepare(
-				`SELECT powers, left_count, right_count, example_left, example_right, note
+				`SELECT powers, left_count, right_count, example_left, example_right, note, finite
 				 FROM parameterization_shapes WHERE post_id = ?
-				 ORDER BY left_count + right_count, left_count, length(powers), powers`
+				 ORDER BY finite, left_count + right_count, left_count, length(powers), powers`
 			)
 			.bind(postId)
 			.all<{
@@ -335,6 +342,7 @@ export async function parameterizationOf(
 				example_left: string | null;
 				example_right: string | null;
 				note: string;
+				finite: number;
 			}>();
 		return {
 			grade: row.grade,
@@ -345,7 +353,8 @@ export async function parameterizationOf(
 				right: shape.right_count,
 				exampleLeft: shape.example_left ? (JSON.parse(shape.example_left) as string[]) : [],
 				exampleRight: shape.example_right ? (JSON.parse(shape.example_right) as string[]) : [],
-				note: shape.note
+				note: shape.note,
+				...(shape.finite ? { finite: true } : {})
 			}))
 		};
 	} catch {
@@ -362,8 +371,8 @@ export async function saveParameterization(
 ): Promise<void> {
 	const insert = db.prepare(
 		`INSERT INTO parameterization_shapes
-		 (post_id, powers, left_count, right_count, example_left, example_right, note)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`
+		 (post_id, powers, left_count, right_count, example_left, example_right, note, finite)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 	);
 	await db.batch([
 		db
@@ -381,7 +390,8 @@ export async function saveParameterization(
 				shape.right,
 				JSON.stringify(shape.exampleLeft),
 				JSON.stringify(shape.exampleRight),
-				shape.note
+				shape.note,
+				shape.finite ? 1 : 0
 			)
 		)
 	]);
@@ -604,7 +614,7 @@ export async function loadStepRows(db: D1Database): Promise<StepRows> {
 					 FROM parameterization_shapes s
 					 JOIN post_parameterizations pp ON pp.post_id = s.post_id
 					 JOIN posts p ON p.id = s.post_id
-					 WHERE p.state = 'published'`
+					 WHERE p.state = 'published' AND s.finite = 0`
 				)
 				.all<StepRows['shapes'][number]>()
 		),
@@ -749,21 +759,20 @@ export async function gradesWithDerivedForPower(
 	);
 }
 
-// The numbers of terms that have a family written for this one power, with the
-// best grade, keyed "left,right". The grid of the power gives each a cell even
-// where the site has no category, so that those families can be found there;
-// families for several powers are found on the Multigrade page.
+// The numbers of terms for which a family gives solutions of this power, with
+// the best grade, keyed "left,right". The grid of the power gives each a cell
+// even where the site has no category, so that those families can be found
+// there. A family for several powers counts for each of them: a solution of
+// k = 2, 4, 6, 8 with six against six terms is a solution of (8, 6, 6). A
+// power that holds only with signs is not counted, and neither is a shape the
+// family reaches finitely often (they are not among `stepShapes`).
 export function ownShapesForPower(
 	stepShapes: StepRows['shapes'],
 	exponent: number
 ): Record<string, Grade> {
-	// From the rows every category page already shares (loadStepRows): a query
-	// of its own read the three tables once more for every power.
-	const rows = stepShapes.filter((row) => row.powers.endsWith(`,${exponent},`));
 	const shapes: Record<string, Grade> = {};
-	for (const row of rows) {
-		// A power that holds only with signs beside it is no second power.
-		if (parsePowers(row.powers).length - parseSigned(row.powers).length !== 1) continue;
+	for (const row of stepShapes) {
+		if (!row.powers.includes(`,${exponent},`)) continue;
 		const key = `${row.a},${row.b}`;
 		if (shapes[key] !== 'family') shapes[key] = row.grade;
 	}

@@ -21,10 +21,16 @@ export const GRADE_ABOUT: Record<Grade, string> = {
 export type FamilyShape = { powers: number[]; signed?: number[]; left: number; right: number };
 
 // A shape with the solution that shows it and what is said about it.
+// `finite` marks a shape the family reaches only at finitely many values of its
+// parameters, where a term vanishes or cancels against one on the other side:
+// the family gives a few solutions of that shape, not infinitely many. Such a
+// shape is shown on the page of the family and nowhere else: it marks no cell
+// of a grid and puts the family in no list (migration 0009).
 export type ShapeEntry = FamilyShape & {
 	exampleLeft: string[];
 	exampleRight: string[];
 	note: string;
+	finite?: boolean;
 };
 
 export type Family = {
@@ -170,7 +176,8 @@ export function readShape(
 	powersText: string,
 	leftText: string,
 	rightText: string,
-	note = ''
+	note = '',
+	finite = false
 ): ShapeEntry | string {
 	const read = readPowers(powersText);
 	if (typeof read === 'string') return read;
@@ -189,7 +196,8 @@ export function readShape(
 		right: right.length,
 		exampleLeft: left.map(String),
 		exampleRight: right.map(String),
-		note
+		note,
+		...(finite ? { finite } : {})
 	};
 }
 
@@ -199,11 +207,16 @@ export function readShape(
 //
 //   5 | 12, 38 | 5, 13, 25, 37
 //   For $0<(u/v)^5<25$ the term $u^5-25v^5$ is negative ...
+//
+// A fourth field "finite" on the first line marks a shape that the family
+// reaches at finitely many parameter values only:
+//
+//   1, 2, 4, 6, 8 | 3, 4, 19, 27, 34, 35 | 1, 7, 17, 30, 31, 36 | finite
 export function shapesAsText(shapes: ShapeEntry[]): string {
 	return shapes
 		.map((shape) =>
 			[
-				`${powersWritten(shape).join(', ')} | ${shape.exampleLeft.join(', ')} | ${shape.exampleRight.join(', ')}`,
+				`${powersWritten(shape).join(', ')} | ${shape.exampleLeft.join(', ')} | ${shape.exampleRight.join(', ')}${shape.finite ? ' | finite' : ''}`,
 				// An empty line inside the text would end the block.
 				...(shape.note.trim() ? [shape.note.trim().replace(/\n\s*\n/g, '\n')] : [])
 			].join('\n')
@@ -223,9 +236,10 @@ export function readShapes(text: string): ShapeEntry[] | string {
 	for (const [index, block] of blocks.entries()) {
 		const [first, ...rest] = block.split('\n');
 		const fields = first.split('|');
-		if (fields.length !== 3)
-			return `Shape ${index + 1}: the first line is “powers | terms of one side | terms of the other”.`;
-		const shape = readShape(fields[0], fields[1], fields[2], rest.join('\n').trim());
+		const finite = fields.length === 4 && fields[3].trim().toLowerCase() === 'finite';
+		if (fields.length !== 3 && !finite)
+			return `Shape ${index + 1}: the first line is “powers | terms of one side | terms of the other”, with “| finite” after it for a shape reached at finitely many parameter values only.`;
+		const shape = readShape(fields[0], fields[1], fields[2], rest.join('\n').trim(), finite);
 		if (typeof shape === 'string') return `Shape ${index + 1}: ${shape}`;
 		if (
 			shapes.some(

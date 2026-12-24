@@ -51,7 +51,7 @@ async function familyCounts(db: D1Database, visible: string) {
 	const shapes = await db
 		.prepare(
 			`SELECT s.post_id, s.powers FROM parameterization_shapes s
-			 JOIN posts p ON p.id = s.post_id WHERE ${visible}`
+			 JOIN posts p ON p.id = s.post_id WHERE ${visible} AND s.finite = 0`
 		)
 		.all<{ post_id: number; powers: string }>()
 		.then(

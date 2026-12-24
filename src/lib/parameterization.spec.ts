@@ -126,3 +126,17 @@ describe('the shapes an editor types', () => {
 		expect(readShapes(`${text}\n\n5 | 12, 38 | 5, 13, 25, 37`)).toContain('listed twice');
 	});
 });
+
+describe('shapes reached at finitely many parameter values', () => {
+	it('reads and writes the mark', () => {
+		const text = '1, 2, 4, 6, 8 | 3, 4, 19, 27, 34, 35 | 1, 7, 17, 30, 31, 36 | finite';
+		const shapes = readShapes(text);
+		if (typeof shapes === 'string') throw new Error(shapes);
+		expect(shapes[0].finite).toBe(true);
+		expect(shapesAsText(shapes)).toBe(text);
+		const plain = readShapes('5 | 107 | 7, 43, 57, 80, 100');
+		if (typeof plain === 'string') throw new Error(plain);
+		expect(plain[0].finite).toBeUndefined();
+		expect(readShapes('5 | 107 | 7, 43, 57, 80, 100 | often')).toContain('Shape 1');
+	});
+});

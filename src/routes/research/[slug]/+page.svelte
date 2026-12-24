@@ -171,10 +171,9 @@
 			>
 			{GRADE_ABOUT[data.parameterization.grade]}
 		</p>
-		<div class="mt-2 text-sm leading-6">
-			<p class="font-bold">Gives infinitely many solutions of</p>
+		{#snippet shapeList(shapes: NonNullable<typeof data.parameterization>['shapes'])}
 			<ul class="mt-1 list-disc space-y-1 pl-5">
-				{#each data.parameterization.shapes as shape (`${shape.powers}|${shape.left}|${shape.right}`)}
+				{#each shapes as shape (`${shape.powers}|${shape.left}|${shape.right}`)}
 					<li>
 						{@html shapeHtml(shape)}{#each shape.categories as category (category.id)}
 							·
@@ -192,6 +191,23 @@
 					</li>
 				{/each}
 			</ul>
+		{/snippet}
+		{@const recurring = data.parameterization.shapes.filter((shape) => !shape.finite)}
+		{@const isolated = data.parameterization.shapes.filter((shape) => shape.finite)}
+		<div class="mt-2 text-sm leading-6">
+			<p class="font-bold">Gives infinitely many solutions of</p>
+			{@render shapeList(recurring)}
+			{#if isolated.length}
+				<!-- Reached where a term vanishes or cancels: a few solutions, no family
+				     of them. These mark no cell of a grid and are in no list. -->
+				<p class="mt-3 font-bold">
+					Also gives finitely many solutions of
+					<span class="font-normal text-[#555]"
+						>(at particular values of the parameters only, where a term vanishes or cancels)</span
+					>
+				</p>
+				{@render shapeList(isolated)}
+			{/if}
 		</div>
 	{/if}
 </div>

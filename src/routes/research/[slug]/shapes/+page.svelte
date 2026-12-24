@@ -65,7 +65,9 @@
 				minus sign is written ±1. Lines after it are the text shown for that shape (Markdown with
 				formulas between dollar signs), for instance the identity with its terms on the sides of
 				that shape. A category (k, m, n) shows the family when a shape has m against n terms and k
-				among its powers.
+				among its powers. A shape the family reaches at finitely many parameter values only, where a
+				term vanishes or cancels, gets <code>| finite</code> at the end of its first line: it is shown
+				on this page of the family and marks no category or grid.
 			</p>
 			<textarea
 				id="shapes"

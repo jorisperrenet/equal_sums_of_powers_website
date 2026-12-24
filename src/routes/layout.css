@@ -349,8 +349,12 @@ table.measuring-columns .identity-line {
 .category-matrix td.families-only {
 	border: 1px dashed #999;
 }
+/* A number in such a cell counts solutions kept on the Multigrade page: set
+   lighter than the count of a category, which it is not. */
 .category-matrix td.families-only a {
 	background: #f7f7f4;
+	color: #666;
+	font-style: italic;
 }
 
 /* The overview on the parameterizations page: what is known per power and

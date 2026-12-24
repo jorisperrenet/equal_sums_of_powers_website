@@ -213,12 +213,25 @@ async function getCategories(db: D1Database, power?: number | null) {
 // Numbers of terms without a category, opened from the grid of a power with
 // ?shape=4,5: the page then shows the parameterizations known for them in the
 // place of a category's table. Nothing can be sent in for such a shape.
+// A solution kept on the Multigrade page, as the page of a shape without a
+// category lists it.
+type StoredSolution = {
+	left: string[];
+	right: string[];
+	powers: string;
+	contributor: string;
+	date: string;
+};
+// How many of them that page shows; the Multigrade page has them all.
+const STORED_SHOWN = 25;
+
 type ViewedShape = {
 	left: number;
 	right: number;
 	label: string;
 	equation: string;
 	families: Family[];
+	stored: StoredSolution[];
 };
 
 export const load: PageServerLoad = async ({ platform, url }) => {
@@ -239,6 +252,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			parameterizations: [] as Family[],
 			gridGrades: {} as Record<string, string>,
 			familyShapes: {} as Record<string, string>,
+			multigradeCounts: {} as Record<string, number>,
 			viewedShape: null as ViewedShape | null,
 			derivedFamily: null as DerivedFamily | null,
 			recentResults: [],
@@ -763,14 +777,40 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 						gradesWithDerivedForPower(db, power, await stepRows())
 					)
 				: ({} as Record<string, string>),
-		// The numbers of terms with a family for this power alone: cells of the
-		// grid even without a category.
+		// The numbers of terms with a family that gives solutions of this power:
+		// cells of the grid even without a category.
 		familyShapes:
 			!showRecent && power
 				? await researchCached(`parameterization-own-shapes/${power}`, async () =>
 						ownShapesForPower((await stepRows()).shapes, power)
 					)
 				: ({} as Record<string, string>),
+		// Solutions of this power stored on the Multigrade page, per numbers of
+		// terms: they hold for lower powers too, and are solutions of this power
+		// all the same. A cell without a category shows how many there are, so
+		// that it does not look as if nothing were known there. From the counts
+		// the Multigrade page keeps (a few rows), under that page's version.
+		multigradeCounts:
+			!showRecent && power
+				? await createQueryCache(
+						platform,
+						url.origin,
+						'multigrade'
+					)(`multigrade-counts/${power}`, async () => {
+						const rows = await db
+							.prepare(
+								`SELECT left_count AS a, right_count AS b, SUM(count) AS n
+								 FROM multigrade_groups WHERE exponent = ? GROUP BY left_count, right_count`
+							)
+							.bind(power)
+							.all<{ a: number; b: number; n: number }>()
+							.then(
+								(found) => found.results,
+								() => []
+							);
+						return Object.fromEntries(rows.map((row) => [`${row.a},${row.b}`, row.n]));
+					})
+				: ({} as Record<string, number>),
 		viewedShape: await (async (): Promise<ViewedShape | null> => {
 			const asked = /^(\d{1,2}),(\d{1,2})$/.exec(url.searchParams.get('shape') ?? '');
 			if (!asked || showRecent || !power) return null;
@@ -791,12 +831,58 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 				familiesForCategory(db, platform?.ctx, shape)
 			);
 			if (!families.length) return null;
+			// The smallest solutions of this power with these numbers of terms that
+			// the Multigrade page keeps. Read by the index of migration 0009 on the
+			// largest power and the numbers of terms: as many rows as are shown, and
+			// one per contributor for the names. Kept under the Multigrade version.
+			const stored = await createQueryCache(
+				platform,
+				url.origin,
+				'multigrade'
+			)(`shape-solutions/${power}-${left}-${right}`, async (): Promise<StoredSolution[]> => {
+				const rows = await db
+					.prepare(
+						`SELECT contributor_id, left_terms, right_terms, exponents, discovered_at
+						 FROM multigrades INDEXED BY multigrades_by_shape
+						 WHERE exponent = ? AND left_count = ? AND right_count = ?
+						 ORDER BY max_term LIMIT ?`
+					)
+					.bind(power, left, right, STORED_SHOWN)
+					.all<{
+						contributor_id: number;
+						left_terms: string;
+						right_terms: string;
+						exponents: string;
+						discovered_at: string;
+					}>()
+					.then(
+						(found) => found.results,
+						// Before migration 0009 there is no such index.
+						() => []
+					);
+				const names = await contributorNames(
+					db,
+					rows.map((row) => row.contributor_id)
+				);
+				return rows.map((row) => ({
+					left: (JSON.parse(row.left_terms) as (number | string)[]).map(String),
+					right: (JSON.parse(row.right_terms) as (number | string)[]).map(String),
+					powers: row.exponents
+						.split(',')
+						.filter(Boolean)
+						.map((token) => (token.endsWith('s') ? `±${token.slice(0, -1)}` : token))
+						.join(', '),
+					contributor: names.get(row.contributor_id) ?? '',
+					date: row.discovered_at
+				}));
+			});
 			return {
 				left,
 				right,
 				label: katex.renderToString(categoryLabelTex(shape)),
 				equation: katex.renderToString(categoryEquationTex(shape)),
-				families
+				families,
+				stored
 			};
 		})(),
 		// A family that follows from a recorded one, shown when the category has
