@@ -1,6 +1,6 @@
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
 import { MAX_TERM_DIGITS } from '$lib/terms';
-import { categoryCondition, closedCategory } from '$lib/category-conditions';
+import { cappedCategory, categoryCondition, closedCategory } from '$lib/category-conditions';
 
 export type CategoryShape = {
 	id: string;
@@ -313,6 +313,8 @@ export function parseAndVerify(rawInput: string, category: CategoryShape): Parse
 	const conditionError = categoryCondition(category.id)?.check(normalizedLeft, normalizedRight);
 	if (conditionError) throw new Error(conditionError);
 	const max = largest([...left, ...right]);
+	const capped = cappedCategory(category.id, max);
+	if (capped) throw new Error(capped);
 
 	return {
 		left: normalizedLeft,

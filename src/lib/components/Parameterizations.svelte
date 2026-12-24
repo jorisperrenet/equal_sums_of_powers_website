@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import '../../routes/research/research.css';
 	import { GRADE_ABOUT, GRADE_LABEL, type Family } from '$lib/parameterization';
@@ -10,7 +11,9 @@
 	// `prominent` shows them as a section of the page: a framed box with the
 	// families listed under a heading. It starts folded, so that the solutions
 	// of the page come first, unless `expanded` says the families are all the
-	// page has to show.
+	// page has to show. A visitor who opens it finds it open on the next
+	// category too, and closed again after closing it: the choice is kept in the
+	// browser (localStorage), for this site only.
 	// `derived` is a family that follows from a recorded one of another shape
 	// (src/lib/server/parameterizations.ts); it is shown, for the power `power`,
 	// when the page has no family of its own.
@@ -19,7 +22,8 @@
 		subject,
 		prominent = false,
 		expanded = false,
-		derived = null,
+		// Under another name here: `derived` beside the rune $derived reads as a store.
+		derived: follows = null,
 		power
 	}: {
 		families: Family[];
@@ -55,6 +59,34 @@
 		}
 	}
 
+	const STORED = 'parameterizations-open';
+	// What the visitor last chose; false until the browser has been asked.
+	let preferred = $state(false);
+	let asked = false;
+	onMount(() => {
+		try {
+			preferred = localStorage.getItem(STORED) === '1';
+		} catch {
+			// Storage may be refused (private windows): the box then starts folded.
+		}
+		asked = true;
+	});
+	// Open where the families are all there is, and where the visitor chose so;
+	// the box itself writes to this when it is opened or closed by hand.
+	let isOpen = $derived(expanded || preferred);
+	// A page that shows only the families keeps them open whatever was chosen,
+	// and closing them there is not taken as a choice for the other pages.
+	function remember(event: Event) {
+		const open = (event.currentTarget as HTMLDetailsElement).open;
+		if (!asked || expanded || open === preferred) return;
+		preferred = open;
+		try {
+			localStorage.setItem(STORED, open ? '1' : '0');
+		} catch {
+			// Not kept; the choice still holds while the page is open.
+		}
+	}
+
 	const count = (grade: Family['grade']) =>
 		families.filter((family) => family.grade === grade).length;
 </script>
@@ -68,7 +100,8 @@
 			'parameterizations min-w-0 text-sm leading-6 text-[#333]',
 			prominent && 'prominent mb-4 border border-[#888] bg-[#fbfbf8] px-3 py-2'
 		]}
-		open={expanded}
+		bind:open={isOpen}
+		ontoggle={remember}
 	>
 		<summary
 			class={prominent
@@ -138,29 +171,30 @@
 			{/each}
 		</ul>
 	</details>
-{:else if derived && prominent}
+{:else if follows && prominent}
 	<!-- No family of its own, but one follows from a recorded family. -->
 	<details
 		class="parameterizations prominent mb-4 min-w-0 border border-[#888] bg-[#fbfbf8] px-3 py-2 text-sm leading-6 text-[#333]"
-		open={expanded}
+		bind:open={isOpen}
+		ontoggle={remember}
 	>
 		<summary class="cursor-pointer font-serif text-lg font-bold text-[#202020]">
 			Infinitely many solutions are known, derived from another category
-			<span class={['family-grade', derived.grade]} title={GRADE_ABOUT[derived.grade]}
-				>{GRADE_LABEL[derived.grade]}</span
+			<span class={['family-grade', follows.grade]} title={GRADE_ABOUT[follows.grade]}
+				>{GRADE_LABEL[follows.grade]}</span
 			>
 		</summary>
 		<p class="mt-1 max-w-3xl text-[#444]">
 			No family is recorded for {subject} itself. One follows from
 			<a
 				data-sveltekit-reload
-				href={resolve(`/research/${derived.slug}/`)}
-				class="font-bold text-[#0645ad] hover:underline">{@html derived.titleHtml}</a
-			>, a family with {derived.base[0]} against {derived.base[1]} terms, in
-			{derived.steps.length === 1 ? 'one step' : `${derived.steps.length} steps`}:
+				href={resolve(`/research/${follows.slug}/`)}
+				class="font-bold text-[#0645ad] hover:underline">{@html follows.titleHtml}</a
+			>, a family with {follows.base[0]} against {follows.base[1]} terms, in
+			{follows.steps.length === 1 ? 'one step' : `${follows.steps.length} steps`}:
 		</p>
 		<ol class="mt-1 mb-1 max-w-3xl list-decimal space-y-1 pl-6 text-[#333]">
-			{#each derived.steps as step, index (index)}
+			{#each follows.steps as step, index (index)}
 				<li>
 					{#if step.kind === 'split'}
 						Multiply every term by {step.left[0]} and replace one term {step.left[0]}·<i>x</i> by

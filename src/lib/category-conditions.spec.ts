@@ -18,6 +18,17 @@ describe('closed categories', () => {
 	it('refuses a submission to a closed category and none to an open one', async () => {
 		const { closedCategory } = await import('./category-conditions');
 		expect(closedCategory('11-9-10')).toContain('closed');
+		expect(closedCategory('9-6-6')).toBeNull();
 		expect(closedCategory('6-3-3')).toBeNull();
+	});
+});
+
+describe('categories with a cap on new solutions', () => {
+	it('takes a solution below the cap and refuses one that reaches it', async () => {
+		const { cappedCategory } = await import('./category-conditions');
+		expect(cappedCategory('9-6-6', 10n ** 12n - 1n)).toBeNull();
+		expect(cappedCategory('9-6-6', 10n ** 12n)).toContain('below 10^12');
+		expect(cappedCategory('9-5-7', 10n ** 20n)).toContain('parametric family');
+		expect(cappedCategory('9-4-6', 10n ** 20n)).toBeNull();
 	});
 });

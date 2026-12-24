@@ -45,6 +45,25 @@ export function closedCategory(categoryId: string): string | null {
 		: null;
 }
 
+// Categories that take new solutions only below a largest term. (9, 6, 6) and
+// (9, 5, 7) have a parametric family since December 2026 (migration 0006),
+// which gives as many solutions as one cares to compute; those with all terms
+// below 10^12 are listed (migration 0007). A new solution below that bound is
+// one the family does not give; above it the list would only fill up. The
+// larger solutions stored before the family was found stay.
+export const TERM_CAPS: Record<string, bigint> = {
+	'9-6-6': 10n ** 12n,
+	'9-5-7': 10n ** 12n
+};
+
+// What a submission whose largest term is `largest` is told when the category
+// has a cap and the term reaches it, or null.
+export function cappedCategory(categoryId: string, largest: bigint): string | null {
+	const cap = TERM_CAPS[categoryId];
+	if (cap === undefined || largest < cap) return null;
+	return `This category takes new solutions only with all terms below 10^${cap.toString().length - 1}: a parametric family gives infinitely many larger ones.`;
+}
+
 export function categoryCondition(categoryId: string): CategoryCondition | undefined {
 	return CATEGORY_CONDITIONS[categoryId];
 }
