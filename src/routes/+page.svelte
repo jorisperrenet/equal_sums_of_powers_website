@@ -1088,50 +1088,6 @@
 						class="text-[#0645ad] hover:underline">Back to the category</a
 					>
 				</p>
-				{#if data.viewedShape.stored.length}
-					{@const power = data.categories[0]?.exponent}
-					<!-- The solutions the Multigrade page keeps for this equation: the
-					     smallest ones, with the powers each also holds for. -->
-					<div class="relative mb-4 overflow-x-auto border border-[#aaa] bg-white">
-						<table class="w-full border-collapse text-sm">
-							<thead class="border-b border-[#888] bg-[#e8e8e4] text-left">
-								<tr>
-									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
-									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
-										>Holds for <i>k</i> =</th
-									>
-									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Contributor</th>
-									<th class="px-2 py-1.5 font-bold whitespace-nowrap">Date</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each data.viewedShape.stored as solution (`${solution.left}|${solution.right}`)}
-									<tr class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4]">
-										<td class="border-r border-[#ddd] px-2 py-1.5 font-serif break-words">
-											{#each solution.left as term, at (at)}{at ? ' + ' : ''}{term}<sup>{power}</sup
-												>{/each}
-											=
-											{#each solution.right as term, at (at)}{at ? ' + ' : ''}{term}<sup
-													>{power}</sup
-												>{/each}
-										</td>
-										<td class="border-r border-[#ddd] px-2 py-1.5 whitespace-nowrap"
-											>{solution.powers}</td
-										>
-										<td class="border-r border-[#ddd] px-2 py-1.5">{solution.contributor}</td>
-										<td class="px-2 py-1.5 whitespace-nowrap">{formatDate(solution.date)}</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-						{#if stored > data.viewedShape.stored.length}
-							<p class="border-t border-[#ddd] px-2 py-1.5 text-xs text-[#555]">
-								The {data.viewedShape.stored.length} smallest of {stored.toLocaleString('en')}; the
-								Multigrade page has them all.
-							</p>
-						{/if}
-					</div>
-				{/if}
 				<Parameterizations
 					families={data.viewedShape.families}
 					power={data.categories[0]?.exponent}
