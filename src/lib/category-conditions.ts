@@ -51,9 +51,14 @@ export function closedCategory(categoryId: string): string | null {
 // below 10^12 are listed (migration 0007). A new solution below that bound is
 // one the family does not give; above it the list would only fill up. The
 // larger solutions stored before the family was found stay.
+//
+// (6, 3, 3) has thirteen polynomial families for k = 2, 6; their solutions
+// with all terms below 10^7 are listed (migration 0018). Its cap is 10^7
+// (migration 0017), and the two larger solutions stored before it stay.
 export const TERM_CAPS: Record<string, bigint> = {
 	'9-6-6': 10n ** 12n,
-	'9-5-7': 10n ** 12n
+	'9-5-7': 10n ** 12n,
+	'6-3-3': 10n ** 7n
 };
 
 // What a submission whose largest term is `largest` is told when the category

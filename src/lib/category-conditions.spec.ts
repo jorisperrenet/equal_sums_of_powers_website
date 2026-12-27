@@ -30,5 +30,7 @@ describe('categories with a cap on new solutions', () => {
 		expect(cappedCategory('9-6-6', 10n ** 12n)).toContain('below 10^12');
 		expect(cappedCategory('9-5-7', 10n ** 20n)).toContain('parametric family');
 		expect(cappedCategory('9-4-6', 10n ** 20n)).toBeNull();
+		expect(cappedCategory('6-3-3', 10n ** 7n - 1n)).toBeNull();
+		expect(cappedCategory('6-3-3', 10n ** 7n)).toContain('below 10^7');
 	});
 });
