@@ -99,27 +99,33 @@ export const load: PageServerLoad = async ({ platform, cookies, locals, url }) =
 				 LIMIT 500`
 			)
 			.all<ListRow>();
-	const [posts, links, families] = await Promise.all([
-		listPosts(true).catch(() => listPosts(false)),
-		db
-			.prepare(
-				`SELECT pc.post_id, c.exponent
-				 FROM post_categories pc JOIN categories c ON c.id = pc.category_id`
-			)
-			.all<{ post_id: number; exponent: number }>(),
+	const researchCached = createQueryCache(platform, url.origin, 'research');
+	// The list and the powers of each page's categories: both change only with
+	// the research pages, and for visitors they are kept with the other such
+	// results (and as one stored row, src/lib/server/cache.ts).
+	const loadLists = async () => {
+		const [posts, links] = await Promise.all([
+			listPosts(true).catch(() => listPosts(false)),
+			db
+				.prepare(
+					`SELECT pc.post_id, c.exponent
+					 FROM post_categories pc JOIN categories c ON c.id = pc.category_id`
+				)
+				.all<{ post_id: number; exponent: number }>()
+		]);
+		return { posts: posts.results, links: links.results };
+	};
+	const [{ posts, links }, families] = await Promise.all([
+		editor ? loadLists() : researchCached('research-index', loadLists),
 		// For visitors the counts are kept with the other results that change
 		// only with the research pages; an editor reads them live.
 		editor
 			? familyCounts(db, visible)
-			: createQueryCache(
-					platform,
-					url.origin,
-					'research'
-				)('parameterization-counts', () => familyCounts(db, visible))
+			: researchCached('parameterization-counts', () => familyCounts(db, visible))
 	]);
 
 	const exponentsOf = new Map<number, number[]>();
-	for (const link of links.results) {
+	for (const link of links) {
 		exponentsOf.set(link.post_id, [...(exponentsOf.get(link.post_id) ?? []), link.exponent]);
 	}
 
@@ -133,7 +139,7 @@ export const load: PageServerLoad = async ({ platform, cookies, locals, url }) =
 	return {
 		parameterizationCount: families.count,
 		parameterizationPowers: families.powers,
-		posts: posts.results.map((post) => {
+		posts: posts.map((post) => {
 			const plain = titleText(post.title);
 			const { titleHtml, excerptHtml } = summaryOf(db, platform?.ctx, post);
 			typeset[`title-${post.id}`] = titleHtml;

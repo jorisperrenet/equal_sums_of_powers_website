@@ -197,7 +197,24 @@ function tableColumns(state: StateCore): void {
 // Maps "k,m,n" to the path of that category's page.
 export type CategoryPaths = Record<string, string>;
 
+// What the text being rendered needs: where its headings are collected, the
+// paths of the categories, and the heading ids already given out.
+let current: { headings: Heading[]; categoryPaths?: CategoryPaths; used: Map<string, number> } = {
+	headings: [],
+	used: new Map()
+};
+let shared: MarkdownIt | undefined;
+
+// The renderer is built once and used for every text. Building one compiles
+// the patterns that recognise links, which took more processor time than
+// rendering a short text did, and a page renders dozens of them. Rendering is
+// synchronous, so one text is rendered at a time.
 function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
+	current = { headings, categoryPaths, used: new Map() };
+	return (shared ??= buildRenderer());
+}
+
+function buildRenderer() {
 	const md = new MarkdownIt({ html: false, linkify: true, typographer: false });
 	// No remote images: they would let a post track its readers.
 	md.disable('image');
@@ -221,7 +238,8 @@ function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
 		const content = tokens[index].content;
 		const rendered = renderMath(content, false);
 		const category = content.match(/^\((\d+),\s*(\d+),\s*(\d+)\)$/);
-		const path = category && categoryPaths?.[`${category[1]},${category[2]},${category[3]}`];
+		const path =
+			category && current.categoryPaths?.[`${category[1]},${category[2]},${category[3]}`];
 		if (!path || env?.plainMath || tokens[index].meta?.inLink) return rendered;
 		return `<a class="category-link" href="${md.utils.escapeHtml(path)}">${rendered}</a>`;
 	};
@@ -242,7 +260,6 @@ function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
 	};
 
 	// Headings get stable ids for the table of contents; h1 is reserved for the title.
-	const used = new Map<string, number>();
 	md.renderer.rules.heading_open = (tokens, index, options, env, self) => {
 		const token = tokens[index];
 		const level = Math.min(Number(token.tag.slice(1)) + 1, 6);
@@ -254,8 +271,8 @@ function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
 		}
 		const text = tokens[index + 1].content;
 		const base = slugify(text) || 'section';
-		const count = used.get(base) ?? 0;
-		used.set(base, count + 1);
+		const count = current.used.get(base) ?? 0;
+		current.used.set(base, count + 1);
 		const id = count ? `${base}-${count + 1}` : base;
 		token.attrSet('id', id);
 		// The table of contents wraps this in its own link, so no links inside.
@@ -263,7 +280,7 @@ function createRenderer(headings: Heading[], categoryPaths?: CategoryPaths) {
 			...env,
 			plainMath: true
 		});
-		headings.push({ level, text, html, id });
+		current.headings.push({ level, text, html, id });
 		token.meta = { id };
 		return self.renderToken(tokens, index, options);
 	};

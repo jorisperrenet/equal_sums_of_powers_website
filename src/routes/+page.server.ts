@@ -222,7 +222,9 @@ type ViewedShape = {
 };
 
 export const load: PageServerLoad = async ({ platform, url }) => {
-	const pageSize = 200;
+	// A page of solutions. Building a page costs processor time in proportion
+	// to its size, and 200 solutions ran into the limit of a Worker.
+	const pageSize = 100;
 	const db = platform?.env.DB;
 	const legacyCategory = url.searchParams.get('category');
 	const pathMatch = url.pathname.match(/^\/(?:\d+(?:st|nd|rd|th)-powers)\/([^/]+)\/?$/);

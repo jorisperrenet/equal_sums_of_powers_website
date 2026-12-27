@@ -1,7 +1,12 @@
 import { parseAndVerify, type ParsedEquation } from './equations';
 import { shapeOf } from './auto-category';
 import { alsoExponents, alsoToken } from '$lib/multigrade';
-import { tableAccepts, tooPlentiful, type CategoryEdges } from '$lib/multigrade-limits';
+import {
+	cappedShape,
+	tableAccepts,
+	tooPlentiful,
+	type CategoryEdges
+} from '$lib/multigrade-limits';
 
 // A contributed equation that fits no category may still belong on the
 // Multigrade page: when it also holds for lower powers and its numbers of terms
@@ -54,12 +59,9 @@ export function matchMultigrade(
 			reason: `No category on the site has these numbers of terms, and as a multigrade for k = ${powers.join(', ')} it has more terms than the Multigrade page takes.`
 		};
 	}
-	return {
-		match: {
-			exponent,
-			verified,
-			powers,
-			exponents: `,${[...also.map(alsoToken), exponent].join(',')},`
-		}
-	};
+	const exponents = `,${[...also.map(alsoToken), exponent].join(',')},`;
+	const largest = [...verified.left, ...verified.right].reduce((a, b) => (a > b ? a : b));
+	const capped = cappedShape(exponents, verified.left.length, verified.right.length, largest);
+	if (capped) return { reason: capped };
+	return { match: { exponent, verified, powers, exponents } };
 }

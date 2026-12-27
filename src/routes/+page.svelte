@@ -42,6 +42,8 @@
 	const contributionDraftKey = 'equal-sums-contribution-draft-v2';
 	let equation = $state(initialEquation());
 	let username = $state(initialUsername());
+	// The N coverage table is built when it is opened.
+	let coverageOpen = $state(false);
 	let resultToolName = $state('');
 	let resultToolUrl = $state('');
 	let contributionStorageReady = $state(false);
@@ -563,7 +565,7 @@
 			>{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
 				>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup>{exponent}</sup></span
 		><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
-			>{#if i}<span class="px-1">+</span>{:else}<span class="pr-2 pl-1 font-sans font-bold">=</span
+			>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
 				>{/if}{term}{#if format !== 'target'}<sup>{exponent}</sup>{/if}</span
 		><wbr />{/each}{#if format === 'near_miss'}<span class="term"
 			><span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1</span
@@ -1147,7 +1149,9 @@
 							{possibleTargets.length < targetValues.length ? 'possible' : ''} target values currently
 							have at least one result.
 						</p>
-						<details class="mt-3">
+						<!-- The cells are built when the table is opened: thousands of cells
+						     that few visitors look at were a third of the page. -->
+						<details class="mt-3" bind:open={coverageOpen}>
 							<summary class="cursor-pointer text-sm font-bold text-[#0645ad] hover:underline"
 								>Show the N coverage table</summary
 							>
@@ -1159,19 +1163,19 @@
 								onclick={openTarget}
 								class="mt-2 grid max-h-[32rem] grid-cols-[repeat(10,minmax(0,1fr))] overflow-y-auto border border-[#bbb] text-center text-[10px] sm:grid-cols-[repeat(20,minmax(0,1fr))]"
 							>
-								{#each possibleTargets as n (n)}
-									<div
-										data-covered={targetCoverage.has(n) ? '' : undefined}
-										title={targetCoverage.has(n)
-											? `N=${n}: ${targetCoverage.get(n)} solution(s)`
-											: `N=${n}: not found`}
-										class={targetCoverage.has(n)
-											? 'cursor-pointer border-r border-b border-[#bbb] bg-[#555] px-0.5 py-1 text-white hover:bg-[#222]'
-											: 'border-r border-b border-[#ddd] bg-white px-0.5 py-1 text-[#777]'}
-									>
-										{n}
-									</div>
-								{/each}
+								{#if coverageOpen}
+									{#each possibleTargets as n (n)}
+										<div
+											data-covered={targetCoverage.has(n) ? '' : undefined}
+											title={targetCoverage.has(n)
+												? `N=${n}: ${targetCoverage.get(n)} solution(s)`
+												: `N=${n}: not found`}
+											class={targetCoverage.has(n) ? 'cov-has' : 'cov-none'}
+										>
+											{n}
+										</div>
+									{/each}
+								{/if}
 							</div>
 						</details>
 					</div>
@@ -1365,12 +1369,9 @@
 										submission.right_terms,
 										selectedCategory!
 									)}
-									<tr
-										id={targetAnchors.get(submission.id)}
-										class="scroll-mt-4 border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
-									>
+									<tr id={targetAnchors.get(submission.id)} class="sol-row scroll-mt-4">
 										<td
-											class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base"
+											class="identity sol-identity"
 											title={plainIdentity(
 												submission.left_terms,
 												submission.right_terms,
@@ -1393,12 +1394,12 @@
 											>
 										</td>
 										{#if data.families.length}
-											<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
+											<td class="sol-cell whitespace-nowrap"
 												>{submission.family_k ? formatFamilies(submission.family_k) : ''}</td
 											>
 										{/if}
 										{#if data.alsoShown}
-											<td class="border-r border-[#ddd] px-2 py-2">
+											<td class="sol-cell">
 												{#each parseAlso(submission.also_exponents) as also, index (also.exponent)}
 													{index ? ', ' : ''}{#if also.signed}<span
 															class="hover-note whitespace-nowrap"
@@ -1415,8 +1416,8 @@
 												{/each}
 											</td>
 										{/if}
-										<td class="border-r border-[#ddd] px-2 py-2">{submission.username}</td>
-										<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
+										<td class="sol-cell">{submission.username}</td>
+										<td class="sol-cell whitespace-nowrap"
 											>{#if submission.date_note}<span
 													class="hover-note"
 													role="button"
@@ -1424,7 +1425,7 @@
 													data-note={submission.date_note}>{formatDate(submission.created_at)}</span
 												>{:else}{formatDate(submission.created_at)}{/if}</td
 										>
-										<td class="px-2 py-2 text-sm [overflow-wrap:anywhere]">
+										<td class="sol-tools">
 											{@render rowReferences(submission)}
 										</td>
 									</tr>

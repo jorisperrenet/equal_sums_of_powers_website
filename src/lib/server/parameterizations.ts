@@ -242,41 +242,33 @@ function holdsAll(stored: string, picked: number[]) {
 	return picked.every((power) => tokens.includes(String(power)));
 }
 
-// `shapes` is the list of every published shape (loadStepRows), which a caller
-// keeps in its cache: the Multigrade page has a million possible picks, and
-// with the list none of them reads the table of shapes again.
+// `shapes` is the list of every published shape (loadStepRows) and `all` the
+// list of every published family (allFamilies), both of which a caller keeps
+// in its cache: the Multigrade page has a million possible picks, and with
+// the lists none of them reads the tables of shapes and families again.
 export async function familiesForPowers(
 	db: D1Database,
-	context: Context,
 	powers: number[],
 	shape: [number, number] | null,
-	shapes: StepRows['shapes']
+	shapes: StepRows['shapes'],
+	all: () => Promise<Family[]>
 ): Promise<Family[]> {
 	if (!powers.length) return [];
 	const [left, right] = shape ? [...shape].sort((a, b) => a - b) : [0, 0];
-	const posts = [
-		...new Set(
-			shapes
-				.filter(
-					(row) => holdsAll(row.powers, powers) && (!shape || (row.a === left && row.b === right))
-				)
-				.map((row) => Number(row.post_id))
-		)
-	].filter(Number.isSafeInteger);
-	if (!posts.length) return [];
-	const rows = await rowsOrNone(
-		db
-			.prepare(
-				`SELECT ${COLUMNS} FROM ${TABLES}
-				 WHERE p.state = 'published' AND p.id IN (${posts.join(', ')})
-				 ${ORDER} LIMIT 200`
+	const posts = new Set(
+		shapes
+			.filter(
+				(row) => holdsAll(row.powers, powers) && (!shape || (row.a === left && row.b === right))
 			)
-			.all<FamilyRow>()
+			.map((row) => Number(row.post_id))
 	);
-	if (!shape) return rows.map(listed);
+	if (!posts.size) return [];
+	// The list is in the order of the lists of families: parametric ones first.
+	const families = (await all()).filter((family) => posts.has(family.id)).slice(0, 200);
+	if (!shape) return families;
 	// One pattern suffices for choosing the example of each family: the
 	// families were already matched on every picked power.
-	return withShapeText(db, rows.map(listed), left, right, `%,${powers[powers.length - 1]},%`, null);
+	return withShapeText(db, families, left, right, `%,${powers[powers.length - 1]},%`, null);
 }
 
 // For the grid of a power: the best grade known for each pair of numbers of
@@ -556,6 +548,11 @@ export function reachBySteps(
 			]
 		});
 	}
+	// This runs for every shape reached against every move, a million times for
+	// a power with many categories, so the shapes already reached are marked in
+	// a table of numbers and nothing is allocated for a shape seen before.
+	const width = SIDE_LIMIT + 1;
+	const seen = new Uint8Array(width * width);
 	for (const grade of ['family', 'elliptic'] as const) {
 		let frontier: [number, number, Reached][] = [];
 		for (const base of bases) {
@@ -564,17 +561,25 @@ export function reachBySteps(
 			if (reached.has(key)) continue;
 			const entry: Reached = { grade, post: base.post, base: [base.left, base.right], steps: [] };
 			reached.set(key, entry);
+			if (base.left <= SIDE_LIMIT && base.right <= SIDE_LIMIT) {
+				seen[Math.min(base.left, base.right) * width + Math.max(base.left, base.right)] = 1;
+			}
 			frontier.push([base.left, base.right, entry]);
 		}
 		while (frontier.length) {
 			const next: typeof frontier = [];
 			for (const [left, right, from] of frontier) {
 				for (const { step, deltas } of moves) {
-					for (const [da, db] of deltas) {
-						const [m, n] = [left + da, right + db].sort((a, b) => a - b);
+					for (const delta of deltas) {
+						const a = left + delta[0];
+						const b = right + delta[1];
+						const m = a < b ? a : b;
+						const n = a < b ? b : a;
 						if (n > SIDE_LIMIT) continue;
+						if (seen[m * width + n]) continue;
 						const key = `${m},${n}`;
 						if (reached.has(key)) continue;
+						seen[m * width + n] = 1;
 						const entry: Reached = { ...from, steps: [...from.steps, step] };
 						reached.set(key, entry);
 						next.push([m, n, entry]);

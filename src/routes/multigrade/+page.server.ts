@@ -6,7 +6,12 @@ import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
 import { parseAlso } from '$lib/multigrade';
 import { categoryEdges, gridRows, shapeAllowed } from '$lib/multigrade-limits';
-import { familiesForPowers, gradesForPowers, loadStepRows } from '$lib/server/parameterizations';
+import {
+	allFamilies,
+	familiesForPowers,
+	gradesForPowers,
+	loadStepRows
+} from '$lib/server/parameterizations';
 import type { Family, Grade } from '$lib/parameterization';
 
 // The Multigrade page: every solution that holds for more than one power. It
@@ -14,7 +19,7 @@ import type { Family, Grade } from '$lib/parameterization';
 // power (submissions.also_exponents), and the multigrades whose numbers of
 // terms have no category (the multigrades table, migration 0080).
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 100;
 // The lists of powers to typeset for a cell of the grid: those its solutions
 // really hold for, or the picked powers when it has none or too many to read.
 const writtenSets = (cell: { sets: Set<string> } | undefined, picked: number[]) =>
@@ -32,6 +37,8 @@ type Group = {
 	b: number;
 	powers: number[];
 	written: string;
+	// The list of powers as stored, which the index is searched by.
+	also: string;
 	count: number;
 };
 
@@ -153,6 +160,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		a,
 		b,
 		count,
+		also,
 		// A pick of a power finds the solutions that hold for it as written. One
 		// that holds for it only with signs is another system, ((k=±1,2,4,6), 4, 4)
 		// and not ((k=1,2,4,6), 4, 4): it is listed under its other powers, with
@@ -271,6 +279,52 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		...picked.map((power) => `powers LIKE '%,${power},%'`),
 		...(shape ? [`left_count = ${shape[0]}`, `right_count = ${shape[1]}`] : [])
 	];
+	// The groups of the pick are known from the counts, each with its numbers of
+	// terms and its list of powers, and the index of migration 0016 finds the
+	// rows of a group directly. Where the pick has fewer solutions than the lead
+	// power would have to be read through for this page, only those are read:
+	// ?k=6,8,9 read all 1,500 solutions of ninth powers to list twelve.
+	const throughLead =
+		holding(lead) * Math.min(1, (page * PAGE_SIZE) / Math.max(total, 1)) + PAGE_SIZE;
+	const direct =
+		picked.length > 0 &&
+		listed.length <= 150 &&
+		total < throughLead &&
+		listed.every((group) => /^[0-9s,]+$/.test(group.also));
+	const groupsOfPick = listed
+		.map((group) => `(${group.a}, ${group.b}, '${group.also}')`)
+		.join(', ');
+	type Listed = {
+		id: string;
+		source: 's' | 'm';
+		exponent: number;
+		left_count: number;
+		right_count: number;
+	};
+	const order = `ORDER BY max_term ${direction}, discovered_at ${direction}, id ${direction}
+		 LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`;
+	const throughThePower = () =>
+		db
+			.prepare(
+				`SELECT id, source, exponent, left_count, right_count FROM multigrade_powers
+				 WHERE power = ${lead} ${conditions.map((condition) => `AND ${condition}`).join(' ')}
+				 ${order}`
+			)
+			.all<Listed>();
+	const listRows = () =>
+		direct
+			? db
+					.prepare(
+						`SELECT id, source, exponent, left_count, right_count
+						 FROM multigrade_powers INDEXED BY multigrade_powers_by_shape
+						 WHERE power = ${lead}
+						   AND (left_count, right_count, powers) IN (VALUES ${groupsOfPick})
+						 ${order}`
+					)
+					.all<Listed>()
+					// Before migration 0016 the index does not exist.
+					.catch(throughThePower)
+			: throughThePower();
 	// A pick without solutions, or a page past the last one, is answered from
 	// the counts above and reads nothing: most of the million possible picks
 	// are empty, and a crawler may ask for any of them.
@@ -278,22 +332,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		cached(
 			`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${largestFirst ? 'largest:' : ''}${page}`,
 			async () => {
-				const listed = (
-					await db
-						.prepare(
-							`SELECT id, source, exponent, left_count, right_count FROM multigrade_powers
-						 WHERE power = ${lead} ${conditions.map((condition) => `AND ${condition}`).join(' ')}
-						 ORDER BY max_term ${direction}, discovered_at ${direction}, id ${direction}
-						 LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`
-						)
-						.all<{
-							id: string;
-							source: 's' | 'm';
-							exponent: number;
-							left_count: number;
-							right_count: number;
-						}>()
-				).results;
+				const listed = (await listRows()).results;
 				// The rows themselves, by id, from the store each one lives in. Their
 				// largest power and numbers of terms are in the index already, and the
 				// contributors' names are read once each.
@@ -394,7 +433,10 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			picked.length >= 2
 				? await researchCached(
 						`parameterizations/${picked.join('.')}:${shape?.join('.') ?? ''}`,
-						() => familiesForPowers(db, platform?.ctx, picked, shape, familyShapes)
+						() =>
+							familiesForPowers(db, picked, shape, familyShapes, () =>
+								researchCached('parameterizations/all', () => allFamilies(db, false))
+							)
 					)
 				: [],
 		gridGrades,

@@ -2,6 +2,7 @@ import { version as buildVersion } from '$app/environment';
 import type { RequestEvent } from '@sveltejs/kit';
 import { TOKEN_COOKIE } from '$lib/server/research';
 import { powerOfRequest } from '$lib/server/power-version';
+import { requestVersions } from '$lib/server/cache';
 
 // Finished pages are kept in the Cloudflare Cache API, so that a page is built
 // once per version of the data instead of on every visit. Building a page is
@@ -36,22 +37,26 @@ async function versions(event: RequestEvent) {
 	const db = event.platform?.env.DB;
 	if (!db) return null;
 	const power = powerOfRequest(event.url);
-	try {
-		const row = await db
-			.prepare(
-				`SELECT ${power ? '(SELECT version FROM power_versions WHERE exponent = ?)' : '(SELECT version FROM site_version WHERE id = 1)'} AS site,
-				        (SELECT version FROM research_version WHERE id = 1) AS research`
-			)
-			.bind(...(power ? [power] : []))
-			.first<{ site: number | null; research: number | null }>();
-		return row && row.site !== null && row.research !== null
-			? { site: `${power ? `power-${power}-` : ''}${row.site}`, research: row.research }
-			: null;
-	} catch {
+	// Read once per request and shared with the query caches (cache.ts).
+	const shared = requestVersions(event.platform);
+	const reading = db
+		.prepare(
+			`SELECT ${power ? '(SELECT version FROM power_versions WHERE exponent = ?)' : '(SELECT version FROM site_version WHERE id = 1)'} AS site,
+			        (SELECT version FROM research_version WHERE id = 1) AS research`
+		)
+		.bind(...(power ? [power] : []))
+		.first<{ site: number | null; research: number | null }>()
 		// research_version does not exist before migration 0055, power_versions
 		// not before migration 0082.
-		return null;
-	}
+		.catch(() => null);
+	const own = reading.then((row) => row?.site ?? null);
+	if (power) shared.powers.set(power, own);
+	else shared.site = own;
+	shared.research = reading.then((row) => row?.research ?? null);
+	const row = await reading;
+	return row && row.site !== null && row.research !== null
+		? { site: `${power ? `power-${power}-` : ''}${row.site}`, research: row.research }
+		: null;
 }
 
 export async function cachedPage(
@@ -86,8 +91,12 @@ export async function cachedPage(
 	const key = `${url.origin}/__page/${buildVersion}/${version.site}/${version.research}${data}${url.pathname}${parameters.size ? `?${parameters}` : ''}`;
 	// For scripts/measure-rows.mjs, on a developer's machine only: build the page
 	// although it is cached, as after a deploy.
-	const rebuild =
-		Boolean(event.platform?.env.COUNT_ROWS) && request.headers.has('x-skip-page-cache');
+	const measuring = Boolean(event.platform?.env.COUNT_ROWS);
+	const rebuild = measuring && request.headers.has('x-skip-page-cache');
+	// As a data center that has nothing in its cache yet.
+	if (measuring && request.headers.has('x-skip-query-cache')) {
+		requestVersions(event.platform).skipCache = true;
+	}
 	const hit = rebuild ? undefined : await cache.match(key);
 	if (hit) {
 		// The stored copy carries a long lifetime for the cache; the browser must

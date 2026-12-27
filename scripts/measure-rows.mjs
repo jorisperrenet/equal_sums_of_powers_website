@@ -10,7 +10,10 @@
 // page after a change to a different power (a solution of 12th powers), which
 // should leave a category page in the cache; "deploy" is the page built again
 // with the data unchanged, as after a deploy that leaves the server code alone;
-// "again" is a repeat visit.
+// "elsewhere" is the page built in a data center that has nothing in its cache,
+// when another one built it before: the results kept in the database
+// (stored_results, src/lib/server/cache.ts) are read as one row each; "again"
+// is a repeat visit.
 import { execFileSync } from 'node:child_process';
 
 const base = process.argv[2]?.startsWith('http') ? process.argv[2] : 'http://localhost:4173';
@@ -54,12 +57,16 @@ const changeOtherPower = () =>
 		'UPDATE site_version SET version = version + 1 WHERE id = 1; UPDATE power_versions SET version = version + 1 WHERE exponent = 12'
 	);
 
-async function visit(path, rebuild = false) {
+async function visit(path, rebuild = false, elsewhere = false) {
 	// wrangler dev keeps responses that allow it (the sitemap, the export) in an
 	// HTTP cache of its own; no-cache makes the request reach the Worker.
 	const response = await fetch(base + path, {
 		redirect: 'follow',
-		headers: { 'cache-control': 'no-cache', ...(rebuild ? { 'x-skip-page-cache': '1' } : {}) }
+		headers: {
+			'cache-control': 'no-cache',
+			...(rebuild ? { 'x-skip-page-cache': '1' } : {}),
+			...(elsewhere ? { 'x-skip-query-cache': '1' } : {})
+		}
 	});
 	await response.arrayBuffer();
 	const header = (name) => response.headers.get(name);
@@ -72,9 +79,9 @@ async function visit(path, rebuild = false) {
 }
 
 console.log(
-	'rows read (queries)   first        later        other       deploy        again   page'
+	'rows read (queries)   first        later        other       deploy    elsewhere        again   page'
 );
-const totals = { first: 0, later: 0, other: 0, deploy: 0 };
+const totals = { first: 0, later: 0, other: 0, deploy: 0, elsewhere: 0 };
 for (const path of paths) {
 	emptyCaches();
 	const alone = await visit(path);
@@ -84,17 +91,19 @@ for (const path of paths) {
 	changeOtherPower();
 	const other = await visit(path);
 	const deploy = await visit(path, true);
+	const elsewhere = await visit(path, true, true);
 	const again = await visit(path);
 	totals.first += alone.read;
 	totals.later += warmed.read;
 	totals.other += other.read;
 	totals.deploy += deploy.read;
+	totals.elsewhere += elsewhere.read;
 	const cell = (visit) =>
 		`${String(visit.read).padStart(7)} (${String(visit.queries).padStart(2)})`;
 	console.log(
-		`${' '.repeat(14)}${cell(alone)} ${cell(warmed)} ${cell(other)} ${cell(deploy)} ${cell(again)}   ${path}${alone.status === 200 ? '' : `  [${alone.status}]`}`
+		`${' '.repeat(14)}${cell(alone)} ${cell(warmed)} ${cell(other)} ${cell(deploy)} ${cell(elsewhere)} ${cell(again)}   ${path}${alone.status === 200 ? '' : `  [${alone.status}]`}`
 	);
 }
 console.log(
-	`totals for ${paths.length} pages: first ${totals.first.toLocaleString('en-US')}, later ${totals.later.toLocaleString('en-US')}, other ${totals.other.toLocaleString('en-US')}, deploy ${totals.deploy.toLocaleString('en-US')} rows`
+	`totals for ${paths.length} pages: first ${totals.first.toLocaleString('en-US')}, later ${totals.later.toLocaleString('en-US')}, other ${totals.other.toLocaleString('en-US')}, deploy ${totals.deploy.toLocaleString('en-US')}, elsewhere ${totals.elsewhere.toLocaleString('en-US')} rows`
 );

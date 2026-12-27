@@ -11,6 +11,7 @@
 	import { hoverNotes } from '$lib/hover-notes';
 	import { normalizeIdentity } from '$lib/identity';
 	import { formatSignedSide, parseAlso, signedNote } from '$lib/multigrade';
+	import { capsOfSelection } from '$lib/multigrade-limits';
 	import { paginationPages } from '$lib/pagination';
 	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { stickyHeader } from '$lib/sticky-header';
@@ -363,6 +364,13 @@
 				{data.total === 1 ? 'solution holds' : 'solutions hold'} for {data.picked.length === 1
 					? 'this power and at least one more'
 					: 'all of these powers'}.
+				{#each data.shape ? capsOfSelection(data.picked, data.shape[0], data.shape[1]) : [] as capped (capped.exponents)}
+					A parametric family gives infinitely many solutions for k = {capped.exponents
+						.replace(/(\d+)s/g, '±$1')
+						.replaceAll(',', ', ')}; new ones are accepted only with all terms below {capped.cap.toLocaleString(
+						'en-US'
+					)}.
+				{/each}
 			{:else}
 				A multigrade is one set of terms that gives equal sums for several powers at once; the ideal
 				solutions of the Prouhet–Tarry–Escott problem are of this kind. Every solution on the site
@@ -403,21 +411,18 @@
 								right_count: row.right_count,
 								format: 'equality'
 							})}
-							<tr
-								class="border-b border-[#ddd] last:border-b-0 even:bg-[#f7f7f4] hover:bg-[#fffbdc]"
-							>
-								<td class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base">
+							<tr class="sol-row">
+								<td class="identity sol-identity">
 									<div class="identity-line">
 										{#each identity.left as term, i (i)}<span class="term"
 												>{#if i}<span class="px-1">+</span>{/if}{term}<sup><i>k</i></sup></span
 											><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
-												>{#if i}<span class="px-1">+</span>{:else}<span
-														class="pr-2 pl-1 font-sans font-bold">=</span
+												>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
 													>{/if}{term}<sup><i>k</i></sup></span
 											><wbr />{/each}
 									</div>
 								</td>
-								<td class="border-r border-[#ddd] px-2 py-2">
+								<td class="sol-cell">
 									k =
 									{#each powersOf(row) as power, index (power.exponent)}
 										{index ? ', ' : ''}{#if power.signed}<span
@@ -429,8 +434,8 @@
 											>{:else}{power.exponent}{/if}
 									{/each}
 								</td>
-								<td class="border-r border-[#ddd] px-2 py-2">{row.username}</td>
-								<td class="border-r border-[#ddd] px-2 py-2 whitespace-nowrap"
+								<td class="sol-cell">{row.username}</td>
+								<td class="sol-cell whitespace-nowrap"
 									>{#if row.date_note}<span
 											class="hover-note"
 											role="button"
@@ -438,7 +443,7 @@
 											data-note={row.date_note}>{formatDate(row.created_at)}</span
 										>{:else}{formatDate(row.created_at)}{/if}</td
 								>
-								<td class="px-2 py-2 text-sm [overflow-wrap:anywhere]">
+								<td class="sol-tools">
 									{#if row.path}
 										<a href={row.path} class="whitespace-nowrap text-[#0645ad] hover:underline"
 											>({row.exponent}, {row.left_count}, {row.right_count})</a

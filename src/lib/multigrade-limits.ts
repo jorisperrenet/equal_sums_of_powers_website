@@ -60,6 +60,47 @@ export function tooPlentiful(powers: number[], a: number, b: number) {
 	return TOO_PLENTIFUL[system]?.(a, b) ?? false;
 }
 
+// Shapes that take new solutions only below a largest term, by the powers in
+// stored form ("1s" for a power that holds only with signs) and the numbers of
+// terms. k = ±1, 2, ±3, 4, 6 with 5 against 5 terms has a parametric family since
+// December 2026 (migration 0014), which gives as many solutions as one cares to
+// compute; those it gives with all terms below 50,000 are listed (migration
+// 0015), beside the solutions with all terms up to 200 stored before. The larger
+// solutions stored stay.
+export const SHAPE_TERM_CAPS: { exponents: string; a: number; b: number; cap: bigint }[] = [
+	{ exponents: '1s,2,3s,4,6', a: 5, b: 5, cap: 200n }
+];
+
+// The cap of a shape, or undefined. `exponents` is the stored form with or
+// without its outer commas.
+export function shapeTermCap(exponents: string, a: number, b: number) {
+	const powers = exponents.replace(/^,|,$/g, '');
+	return SHAPE_TERM_CAPS.find(
+		(entry) => entry.exponents === powers && entry.a === a && entry.b === b
+	)?.cap;
+}
+
+// What a multigrade whose largest term is `largest` is told when its shape has a
+// cap and the term reaches it, or null.
+export function cappedShape(exponents: string, a: number, b: number, largest: bigint) {
+	const cap = shapeTermCap(exponents, a, b);
+	if (cap === undefined || largest < cap) return null;
+	return `Multigrades for these powers with ${a} against ${b} terms are taken only with all terms below ${cap.toLocaleString('en-US')}: a parametric family gives infinitely many larger ones.`;
+}
+
+// The caps that apply to a selection of the Multigrade page: the shapes with
+// these numbers of terms whose powers that hold as written include every picked
+// power.
+export function capsOfSelection(picked: number[], a: number, b: number) {
+	return SHAPE_TERM_CAPS.filter((entry) => {
+		const plain = entry.exponents
+			.split(',')
+			.filter((token) => !token.endsWith('s'))
+			.map(Number);
+		return entry.a === a && entry.b === b && picked.every((power) => plain.includes(power));
+	});
+}
+
 // Per power and per number of terms a on the shorter side: the fewest and the
 // most terms b the site has an (unconditioned) equality category for.
 export type CategoryEdges = Record<number, Record<number, [number, number]>>;

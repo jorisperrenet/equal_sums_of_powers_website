@@ -125,3 +125,15 @@ describe('tableAccepts', () => {
 		expect(tableAccepts(edges, [1, 6], 3, 5)).toBe(false);
 	});
 });
+
+describe('term caps of shapes', () => {
+	it('takes k = ±1, 2, ±3, 4, 6 with 5 against 5 terms only below 200', async () => {
+		const { cappedShape, capsOfSelection } = await import('./multigrade-limits');
+		expect(cappedShape(',1s,2,3s,4,6,', 5, 5, 199n)).toBeNull();
+		expect(cappedShape(',1s,2,3s,4,6,', 5, 5, 200n)).toContain('below 200');
+		expect(cappedShape(',1,2,4,6,', 5, 5, 10n ** 9n)).toBeNull();
+		expect(cappedShape(',1s,2,3s,4,6,', 5, 6, 10n ** 9n)).toBeNull();
+		expect(capsOfSelection([2, 6], 5, 5)).toHaveLength(1);
+		expect(capsOfSelection([1, 6], 5, 5)).toHaveLength(0);
+	});
+});
