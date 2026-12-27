@@ -1,5 +1,6 @@
 import type { RequestHandler } from './$types';
 import { createQueryCache } from '$lib/server/cache';
+import { indexableSelections, selectionAddress, writtenPowers } from '$lib/multigrade-selections';
 
 export const GET: RequestHandler = async ({ platform, url }) => {
 	const db = platform?.env.DB;
@@ -24,6 +25,7 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 		'https://powersums.jorisperrenet.com/',
 		'https://powersums.jorisperrenet.com/multigrade/',
 		'https://powersums.jorisperrenet.com/references/',
+		'https://powersums.jorisperrenet.com/research/',
 		'https://powersums.jorisperrenet.com/research/search-coverage/',
 		// The overview of all families: a route of its own, not a research post.
 		'https://powersums.jorisperrenet.com/research/parameterizations/'
@@ -39,9 +41,32 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 		// engines spend their visits on near-identical lists.
 		urls.push(path);
 	}
+	// The Multigrade page's selections that are pages of their own: the systems of
+	// powers the archive has solutions of, alone and with each of their shapes
+	// (src/lib/multigrade-selections.ts). Smallest systems first.
+	if (db) {
+		const groups = await createQueryCache(
+			platform,
+			url.origin,
+			'multigrade'
+		)('sitemap-multigrades', () =>
+			db
+				.prepare(
+					`SELECT exponent AS top, left_count AS a, right_count AS b, powers AS also
+					 FROM multigrade_groups`
+				)
+				.all<{ top: number; a: number; b: number; also: string }>()
+				.catch(() => ({ results: [] }))
+		);
+		const keys = [
+			...indexableSelections(
+				groups.results.map(({ top, a, b, also }) => ({ powers: writtenPowers(top, also), a, b }))
+			)
+		].sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
+		for (const key of keys) urls.push(selectionAddress(key));
+	}
 	// Research posts have a version of their own (migration 0055).
 	if (db) {
-		urls.push('https://powersums.jorisperrenet.com/research/');
 		const posts = await createQueryCache(
 			platform,
 			url.origin,
@@ -65,7 +90,7 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 	const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
 		.map(
 			(url) =>
-				`  <url><loc>${url}</loc>${modified.has(url) ? `<lastmod>${modified.get(url)}</lastmod>` : ''}</url>`
+				`  <url><loc>${url.replaceAll('&', '&amp;')}</loc>${modified.has(url) ? `<lastmod>${modified.get(url)}</lastmod>` : ''}</url>`
 		)
 		.join('\n')}\n</urlset>\n`;
 	return new Response(body, {

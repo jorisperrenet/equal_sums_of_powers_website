@@ -40,27 +40,28 @@ export const handle: Handle = async ({ event, resolve }) => {
 	return counted;
 };
 
-// Programs that walk the web, by the name they give themselves.
-const CRAWLER = /bot\b|bot\/|crawl|spider|indexer|externalhit|externalagent|slurp/i;
-
-// The Multigrade page links to every combination of powers: a million
-// addresses, each a page of its own to build. The links are marked nofollow
-// and the selections noindex, but a crawler that follows them anyway (Meta's,
-// in December 2026, at seventy pages a minute) uses up the processor time and
-// the requests of a day. A crawler is refused a selection here, before
-// anything is read or built; the full list stays open to it.
-function refusedCrawler(event: Parameters<Handle>[0]['event']) {
-	if (!event.url.pathname.startsWith('/multigrade')) return null;
-	if (!event.url.searchParams.has('k') && !event.url.searchParams.has('shape')) return null;
-	if (!CRAWLER.test(event.request.headers.get('user-agent') ?? '')) return null;
-	return new Response('Selections of the Multigrade page are not open to crawlers.\n', {
-		status: 403,
-		headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex' }
+// The site is served over https only. A request over http is sent on to the same
+// address there, so that search engines keep one address per page instead of
+// two. A local server has no https and is left alone: it answers under the
+// site's name too, and is told apart by COUNT_ROWS, which only .dev.vars sets.
+function redirectedToHttps(event: Parameters<Handle>[0]['event']) {
+	if (
+		event.url.protocol !== 'http:' ||
+		event.url.hostname !== 'powersums.jorisperrenet.com' ||
+		// Never redirect a request that Cloudflare says came over https.
+		event.request.headers.get('x-forwarded-proto') === 'https' ||
+		event.platform?.env.COUNT_ROWS
+	) {
+		return null;
+	}
+	return new Response(null, {
+		status: 308,
+		headers: { location: `https://${event.url.host}${event.url.pathname}${event.url.search}` }
 	});
 }
 
 const answer: Handle = async ({ event, resolve }) =>
-	refusedCrawler(event) ??
+	redirectedToHttps(event) ??
 	cachedPage(event, async () =>
 		resolve(event, {
 			transformPageChunk: ({ html }) => {

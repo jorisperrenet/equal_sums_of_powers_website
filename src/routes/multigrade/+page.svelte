@@ -130,14 +130,19 @@
 	// names people search for: multigrade equations, the Prouhet–Tarry–Escott
 	// problem and its ideal solutions.
 	const ADDRESS = 'https://powersums.jorisperrenet.com/multigrade/';
+	const canonical = $derived(
+		data.indexable
+			? `${ADDRESS}?k=${data.picked.join(',')}${data.shape ? `&shape=${data.shape.join(',')}` : ''}`
+			: ADDRESS
+	);
 	const title = $derived(
 		data.picked.length
-			? `Multigrades for k = ${data.picked.join(', ')} | Equal Sums of Like Powers`
+			? `Multigrades for k = ${data.picked.join(', ')}${data.shape ? ` with ${data.shape[0]} against ${data.shape[1]} terms` : ''} | Equal Sums of Like Powers`
 			: 'Multigrade Equations and Prouhet–Tarry–Escott Solutions'
 	);
 	const description = $derived(
 		data.picked.length
-			? `${data.total.toLocaleString('en-US')} verified multigrade equations: equal sums of like powers that hold for k = ${data.picked.join(', ')} at once.`
+			? `${data.total.toLocaleString('en-US')} verified multigrade equations: equal sums of like powers that hold for k = ${data.picked.join(', ')} at once${data.shape ? `, with ${data.shape[0]} against ${data.shape[1]} terms` : ''}.`
 			: `${data.total.toLocaleString('en-US')} verified multigrade equations: equal sums of like powers that hold for several exponents at once, with ideal solutions of the Prouhet–Tarry–Escott problem. Filter by powers and numbers of terms.`
 	);
 	const structuredData = $derived(
@@ -180,16 +185,19 @@
 <svelte:head>
 	<title>{title}</title>
 	<meta name="description" content={description} />
-	<link rel="canonical" href={ADDRESS} />
-	<!-- Only the full list is a page of its own; a selection is a view of it. -->
+	<link rel="canonical" href={canonical} />
+	<!-- The full list and the systems the archive has solutions of are pages of
+	     their own; any other selection is a view of the list. -->
 	<meta
 		name="robots"
-		content={data.picked.length || data.page > 1 ? 'noindex,nofollow' : 'index,follow'}
+		content={data.indexable || (!data.picked.length && data.page === 1 && !data.largestFirst)
+			? 'index,follow'
+			: 'noindex,follow'}
 	/>
 	<meta property="og:title" content={title} />
 	<meta property="og:description" content={description} />
 	<meta property="og:site_name" content="Equal Sums of Powers" />
-	<meta property="og:url" content={ADDRESS} />
+	<meta property="og:url" content={canonical} />
 	<meta property="og:image" content="https://powersums.jorisperrenet.com/powers-preview.png" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />

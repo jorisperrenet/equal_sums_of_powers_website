@@ -6,6 +6,7 @@ import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
 import { parseAlso } from '$lib/multigrade';
 import { categoryEdges, gridRows, shapeAllowed } from '$lib/multigrade-limits';
+import { indexableSelections, selectionKey } from '$lib/multigrade-selections';
 import {
 	allFamilies,
 	familiesForPowers,
@@ -98,6 +99,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			resources: { id: number; number: number; title: string; role: 'tool' | 'source' }[];
 		})[],
 		total: 0,
+		indexable: false,
 		largestFirst,
 		page,
 		pageSize: PAGE_SIZE
@@ -425,8 +427,19 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		}
 	);
 
+	// A selection is a page of its own for search engines when it is a system the
+	// archive has solutions of: exactly its powers (those that hold as written),
+	// alone or with one of its shapes. There are a hundred or so of these, and the
+	// sitemap lists them. Every other combination, a million of them, is a view.
+	const indexable =
+		picked.length >= 2 &&
+		page === 1 &&
+		!largestFirst &&
+		indexableSelections(groups).has(selectionKey(picked, shape));
+
 	return {
 		...empty,
+		indexable,
 		shape,
 		// The infinite families that hold for all the picked powers (migration 0089).
 		parameterizations:
