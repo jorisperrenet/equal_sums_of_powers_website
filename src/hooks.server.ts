@@ -1,4 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleServerError } from '@sveltejs/kit';
+import { isDatabaseError, unavailable } from '$lib/server/database-error';
 import { cachedPage } from '$lib/server/page-cache';
 import { countRows } from '$lib/server/row-counter';
 
@@ -23,7 +24,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			env: { ...platform.env, DB: counting.db }
 		};
 	}
-	const response = await answer({ event, resolve });
+	const response = await answerOrUnavailable({ event, resolve });
 	if (!counting) return response;
 	const counted = new Response(response.body, response);
 	counted.headers.set('x-d1-rows-read', String(counting.totals.read));
@@ -59,6 +60,24 @@ function redirectedToHttps(event: Parameters<Handle>[0]['event']) {
 		headers: { location: `https://${event.url.host}${event.url.pathname}${event.url.search}` }
 	});
 }
+
+// A page whose load fails is answered by SvelteKit with its error page, after
+// it has reported the error here; a failure before that (the version of the
+// data, page-cache.ts) is thrown. When the database is what failed, both are
+// answered 503 (database-error.ts).
+export const handleError: HandleServerError = ({ error, event }) => {
+	if (isDatabaseError(error)) event.locals.databaseFailed = true;
+};
+
+const answerOrUnavailable: Handle = async (input) => {
+	try {
+		const response = await answer(input);
+		return input.event.locals.databaseFailed ? unavailable() : response;
+	} catch (error) {
+		if (isDatabaseError(error)) return unavailable();
+		throw error;
+	}
+};
 
 const answer: Handle = async ({ event, resolve }) =>
 	redirectedToHttps(event) ??

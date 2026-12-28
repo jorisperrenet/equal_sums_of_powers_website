@@ -56,7 +56,6 @@ export const GET: RequestHandler = async ({ platform, url }) => {
 					 FROM multigrade_groups`
 				)
 				.all<{ top: number; a: number; b: number; also: string }>()
-				.catch(() => ({ results: [] }))
 		);
 		const keys = [
 			...indexableSelections(

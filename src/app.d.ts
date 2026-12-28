@@ -15,6 +15,8 @@ declare global {
 			// src/hooks.server.ts: "html", "sources" and "further" of an article, and
 			// the titles and excerpts of the research index.
 			researchHtml?: Record<string, string>;
+			// Set when a read of the database failed: the request is answered 503.
+			databaseFailed?: boolean;
 		}
 		interface Platform {
 			env: {

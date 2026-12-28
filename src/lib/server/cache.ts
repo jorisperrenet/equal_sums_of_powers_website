@@ -1,7 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 
 // Cached entries never go stale: the key carries the version of the data, which
-// triggers raise on every change to what is shown (migrations 0027 and 0082),
+// triggers raise on every change to what is shown,
 // and a fingerprint of the server-side code (__DATA_SHAPE__, vite.config.ts),
 // so that results shaped by older code are never read by newer code. A deploy
 // that leaves the server code alone keeps every entry: its pages are rendered
@@ -37,21 +37,19 @@ export function requestVersions(platform: App.Platform | undefined): Versions {
 	return versions;
 }
 
-const failsAsNull = <T>(reading: Promise<T | null>) => reading.catch(() => null);
-
 function versionOf(
 	db: D1Database,
 	versions: Versions,
 	power: number | 'research' | PageVersion | null | undefined
 ): Promise<{ scope: string; version: number } | null> {
 	const site = () =>
-		(versions.site ??= failsAsNull(
-			db.prepare('SELECT version FROM site_version WHERE id = 1').first<number>('version')
-		));
+		(versions.site ??= db
+			.prepare('SELECT version FROM site_version WHERE id = 1')
+			.first<number>('version'));
 	if (power === 'research') {
-		versions.research ??= failsAsNull(
-			db.prepare('SELECT version FROM research_version WHERE id = 1').first<number>('version')
-		);
+		versions.research ??= db
+			.prepare('SELECT version FROM research_version WHERE id = 1')
+			.first<number>('version');
 		return versions.research.then((version) =>
 			version === null ? null : { scope: 'research-', version }
 		);
@@ -60,8 +58,7 @@ function versionOf(
 		const named = (versions.named ??= db
 			.prepare('SELECT name, version FROM page_versions')
 			.all<{ name: string; version: number }>()
-			.then((rows) => new Map(rows.results.map((row) => [row.name, row.version])))
-			.catch(() => new Map<string, number>()));
+			.then((rows) => new Map(rows.results.map((row) => [row.name, row.version]))));
 		return named.then(async (named) => {
 			const own = named.get(power);
 			if (own !== undefined) return { scope: `${power}-`, version: own };
@@ -72,12 +69,10 @@ function versionOf(
 	if (power) {
 		let reading = versions.powers.get(power);
 		if (!reading) {
-			reading = failsAsNull(
-				db
-					.prepare('SELECT version FROM power_versions WHERE exponent = ?')
-					.bind(power)
-					.first<number>('version')
-			);
+			reading = db
+				.prepare('SELECT version FROM power_versions WHERE exponent = ?')
+				.bind(power)
+				.first<number>('version');
 			versions.powers.set(power, reading);
 		}
 		return reading.then((version) =>
@@ -126,23 +121,21 @@ const MAX_STORED_LENGTH = 1_000_000;
 // A read-through cache for D1 query results, in the Cloudflare Cache API of the
 // data center serving the request. Each request pays one D1 read for the data
 // version and nothing more for every cached piece. Without the Cache API (the
-// dev server, *.workers.dev) or before migration 0027 is applied, every piece is
-// computed directly, exactly as before caching existed.
+// dev server, *.workers.dev) every piece is computed directly. A version that
+// cannot be read is an error of the request (hooks.server.ts answers 503):
+// nothing is computed in its place.
 //
-// With `power` the entries are kept under the version of that power (migration
-// 0082) and outlive changes to the other powers. A category page uses it for
-// everything it reads. With 'research' they are kept under research_version
-// (migration 0055), for what comes from the research posts.
-// With a name ('categories', 'multigrade', 'references', 'search-claims') they
-// are kept under the version of that name in page_versions (migrations 0087
-// and 0092). Until the migration that adds a name is applied, its entries are
-// kept under the version of the site, which rises with every change.
+// With `power` the entries are kept under the version of that power and
+// outlive changes to the other powers. A category page uses it for everything
+// it reads. With 'research' they are kept under research_version, for what
+// comes from the research posts. With a name ('categories', 'multigrade',
+// 'references', 'search-claims') they are kept under the version of that name
+// in page_versions.
 //
 // The Cache API is one cache per data center, and visitors and crawlers arrive
 // at many: a list every page needs (the two thousand categories, the shapes of
 // the families) was read in full again in each of them. Such a result (STORED
-// above) is therefore also kept as one row of stored_results (migration
-// 0016): a data center that does not have it reads that one row. The row of a
+// above) is therefore also kept as one row of stored_results: a data center that does not have it reads that one row. The row of a
 // result is replaced when its version rises, so the table does not grow. Only
 // results with a fixed, small set of keys are stored: each new one is a row
 // written, and what a visitor can vary without end (a selection of the
@@ -184,12 +177,10 @@ export function createQueryCache(
 		const stamp = `${__DATA_SHAPE__}/${version}`;
 		const stored = STORED.test(key);
 		if (stored) {
-			// Before migration 0016 the table does not exist: compute as before.
 			const row = await db
 				.prepare('SELECT value FROM stored_results WHERE name = ? AND stamp = ?')
 				.bind(name, stamp)
-				.first<string>('value')
-				.catch(() => null);
+				.first<string>('value');
 			if (row !== null) {
 				keep(row);
 				return JSON.parse(row);

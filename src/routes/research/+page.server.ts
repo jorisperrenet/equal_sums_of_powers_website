@@ -54,11 +54,7 @@ async function familyCounts(db: D1Database, visible: string) {
 			 JOIN posts p ON p.id = s.post_id WHERE ${visible} AND s.finite = 0`
 		)
 		.all<{ post_id: number; powers: string }>()
-		.then(
-			(rows) => rows.results,
-			// Before migration 0089 there are none.
-			() => []
-		);
+		.then((rows) => rows.results);
 	const largest = new Map<number, number>();
 	for (const shape of shapes) {
 		const power = Math.max(
@@ -80,10 +76,9 @@ export const load: PageServerLoad = async ({ platform, cookies, locals, url }) =
 	const editor = await currentEditor(db, cookies);
 	// Editors also see drafts and pending submissions.
 	const visible = editor ? '1 = 1' : "p.state = 'published'";
-	// Parameterizations are research pages too (migration 0089), but they have
-	// their own list, /research/parameterizations/, so they are left out here;
-	// before that migration the table is missing and nothing is left out.
-	const listPosts = (withoutFamilies: boolean) =>
+	// Parameterizations are research pages too, but they have their own list,
+	// /research/parameterizations/, so they are left out here.
+	const listPosts = () =>
 		db
 			.prepare(
 				`SELECT p.id, p.slug, p.kind, p.state, p.problem_status, p.submitted_by, p.published_at,
@@ -94,7 +89,7 @@ export const load: PageServerLoad = async ({ platform, cookies, locals, url }) =
 				        instr(r.body, '## Open questions') > 0 AS has_open_index
 				 FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id
 				 WHERE ${visible}
-				   ${withoutFamilies ? 'AND p.id NOT IN (SELECT post_id FROM post_parameterizations)' : ''}
+				   AND p.id NOT IN (SELECT post_id FROM post_parameterizations)
 				 ORDER BY COALESCE(p.published_at, p.created_at) DESC
 				 LIMIT 500`
 			)
@@ -105,7 +100,7 @@ export const load: PageServerLoad = async ({ platform, cookies, locals, url }) =
 	// results (and as one stored row, src/lib/server/cache.ts).
 	const loadLists = async () => {
 		const [posts, links] = await Promise.all([
-			listPosts(true).catch(() => listPosts(false)),
+			listPosts(),
 			db
 				.prepare(
 					`SELECT pc.post_id, c.exponent

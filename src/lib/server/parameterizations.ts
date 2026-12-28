@@ -83,14 +83,7 @@ function listed(row: FamilyRow): Family {
 	};
 }
 
-// Before migration 0089 the tables do not exist; the pages then show nothing.
-async function rowsOrNone<Row>(query: Promise<{ results: Row[] }>): Promise<Row[]> {
-	try {
-		return (await query).results;
-	} catch {
-		return [];
-	}
-}
+const rowsOf = async <Row>(query: Promise<{ results: Row[] }>) => (await query).results;
 
 // The families with the typeset text of their pages: the stored renderings in
 // one read, and a few pages typeset now where there is none yet.
@@ -102,7 +95,7 @@ async function withText(
 ): Promise<Family[]> {
 	if (!rows.length) return [];
 	const marks = rows.map(() => '?').join(', ');
-	const stored = await rowsOrNone(
+	const stored = await rowsOf(
 		db
 			.prepare(
 				`SELECT revision_id, part, chunk FROM post_renderings
@@ -158,7 +151,7 @@ async function withShapeText(
 	power: number | null
 ): Promise<Family[]> {
 	if (!families.length) return families;
-	const rows = await rowsOrNone(
+	const rows = await rowsOf(
 		db
 			.prepare(
 				`SELECT post_id AS id, powers, example_left, example_right, note
@@ -213,7 +206,7 @@ export async function familiesForCategory(
 ): Promise<Family[]> {
 	const [left, right] = [category.left_count, category.right_count].sort((a, b) => a - b);
 	const like = `%,${category.exponent},%`;
-	const rows = await rowsOrNone(
+	const rows = await rowsOf(
 		db
 			.prepare(
 				`SELECT ${COLUMNS} FROM ${TABLES}
@@ -277,7 +270,7 @@ export async function gradesForPower(
 	db: D1Database,
 	exponent: number
 ): Promise<Record<string, Grade>> {
-	const rows = await rowsOrNone(
+	const rows = await rowsOf(
 		db
 			.prepare(
 				`SELECT s.left_count AS a, s.right_count AS b, MAX(pp.grade) AS grade
@@ -295,7 +288,7 @@ export async function gradesForPower(
 
 // Every family by name: the published ones, and for an editor the others too.
 export async function allFamilies(db: D1Database, everyState: boolean): Promise<Family[]> {
-	const rows = await rowsOrNone(
+	const rows = await rowsOf(
 		db
 			.prepare(
 				`SELECT ${COLUMNS} FROM ${TABLES}
@@ -314,44 +307,40 @@ export async function parameterizationOf(
 	db: D1Database,
 	postId: number
 ): Promise<{ grade: Grade; shapes: ShapeEntry[] } | null> {
-	try {
-		const row = await db
-			.prepare('SELECT grade FROM post_parameterizations WHERE post_id = ?')
-			.bind(postId)
-			.first<{ grade: Grade }>();
-		if (!row) return null;
-		const shapes = await db
-			.prepare(
-				`SELECT powers, left_count, right_count, example_left, example_right, note, finite
-				 FROM parameterization_shapes WHERE post_id = ?
-				 ORDER BY finite, left_count + right_count, left_count, length(powers), powers`
-			)
-			.bind(postId)
-			.all<{
-				powers: string;
-				left_count: number;
-				right_count: number;
-				example_left: string | null;
-				example_right: string | null;
-				note: string;
-				finite: number;
-			}>();
-		return {
-			grade: row.grade,
-			shapes: shapes.results.map((shape) => ({
-				powers: parsePowers(shape.powers),
-				...(parseSigned(shape.powers).length ? { signed: parseSigned(shape.powers) } : {}),
-				left: shape.left_count,
-				right: shape.right_count,
-				exampleLeft: shape.example_left ? (JSON.parse(shape.example_left) as string[]) : [],
-				exampleRight: shape.example_right ? (JSON.parse(shape.example_right) as string[]) : [],
-				note: shape.note,
-				...(shape.finite ? { finite: true } : {})
-			}))
-		};
-	} catch {
-		return null;
-	}
+	const row = await db
+		.prepare('SELECT grade FROM post_parameterizations WHERE post_id = ?')
+		.bind(postId)
+		.first<{ grade: Grade }>();
+	if (!row) return null;
+	const shapes = await db
+		.prepare(
+			`SELECT powers, left_count, right_count, example_left, example_right, note, finite
+			 FROM parameterization_shapes WHERE post_id = ?
+			 ORDER BY finite, left_count + right_count, left_count, length(powers), powers`
+		)
+		.bind(postId)
+		.all<{
+			powers: string;
+			left_count: number;
+			right_count: number;
+			example_left: string | null;
+			example_right: string | null;
+			note: string;
+			finite: number;
+		}>();
+	return {
+		grade: row.grade,
+		shapes: shapes.results.map((shape) => ({
+			powers: parsePowers(shape.powers),
+			...(parseSigned(shape.powers).length ? { signed: parseSigned(shape.powers) } : {}),
+			left: shape.left_count,
+			right: shape.right_count,
+			exampleLeft: shape.example_left ? (JSON.parse(shape.example_left) as string[]) : [],
+			exampleRight: shape.example_right ? (JSON.parse(shape.example_right) as string[]) : [],
+			note: shape.note,
+			...(shape.finite ? { finite: true } : {})
+		}))
+	};
 }
 
 // Makes the page a parameterization with this grade and exactly these shapes.
@@ -612,7 +601,7 @@ export type StepRows = {
 
 export async function loadStepRows(db: D1Database): Promise<StepRows> {
 	const [shapes, categories] = await Promise.all([
-		rowsOrNone(
+		rowsOf(
 			db
 				.prepare(
 					`SELECT s.post_id, s.powers, s.left_count AS a, s.right_count AS b, pp.grade
@@ -623,7 +612,7 @@ export async function loadStepRows(db: D1Database): Promise<StepRows> {
 				)
 				.all<StepRows['shapes'][number]>()
 		),
-		rowsOrNone(
+		rowsOf(
 			db
 				.prepare(
 					`SELECT exponent AS k, left_count AS a, right_count AS b FROM categories
@@ -689,8 +678,7 @@ async function singleSolution(db: D1Database, k: number, p: number, q: number) {
 				 WHERE category_id = ? ORDER BY max_term LIMIT 1`
 			)
 			.bind(`${k}-${p}-${q}`)
-			.first<{ a: string; b: string }>()
-			.catch(() => null)) ??
+			.first<{ a: string; b: string }>()) ??
 		(await db
 			.prepare(
 				`SELECT s.example_left AS a, s.example_right AS b
@@ -700,8 +688,7 @@ async function singleSolution(db: D1Database, k: number, p: number, q: number) {
 				 ORDER BY length(s.example_left) + length(s.example_right) LIMIT 1`
 			)
 			.bind(p, q, `%,${k},%`)
-			.first<{ a: string; b: string }>()
-			.catch(() => null));
+			.first<{ a: string; b: string }>());
 	if (!row) return null;
 	const a = (JSON.parse(row.a) as (string | number)[]).map(String);
 	const b = (JSON.parse(row.b) as (string | number)[]).map(String);
@@ -809,7 +796,7 @@ export async function familyText(
 	slug: string,
 	cachedPaths?: () => ReturnType<typeof loadCategoryPaths>
 ): Promise<string | null> {
-	const rows = await rowsOrNone(
+	const rows = await rowsOf(
 		db
 			.prepare(`SELECT ${COLUMNS} FROM ${TABLES} WHERE p.slug = ? AND p.state = 'published'`)
 			.bind(slug)

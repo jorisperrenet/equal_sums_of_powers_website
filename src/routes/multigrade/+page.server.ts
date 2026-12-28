@@ -133,9 +133,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	);
 
 	// Every multigrade, grouped: a few hundred groups instead of thousands of
-	// rows. The counts are kept in multigrade_groups (migration 0088); before
-	// that migration they are counted from the rows of "any power" in the index
-	// (migration 0081).
+	// rows. The counts are kept in multigrade_groups.
 	type Grouped = { top: number; a: number; b: number; also: string; count: number };
 	const grouped = (
 		await cached('multigrade-groups', () =>
@@ -145,16 +143,6 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					 FROM multigrade_groups`
 				)
 				.all<Grouped>()
-				.catch(() =>
-					db
-						.prepare(
-							`SELECT exponent AS top, left_count AS a, right_count AS b, powers AS also,
-							        COUNT(*) AS count
-							 FROM multigrade_powers WHERE power = 0
-							 GROUP BY exponent, left_count, right_count, powers`
-						)
-						.all<Grouped>()
-				)
 		)
 	).results;
 	const groups: Group[] = grouped.map(({ top, a, b, also, count }) => ({
@@ -324,8 +312,6 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 						 ${order}`
 					)
 					.all<Listed>()
-					// Before migration 0016 the index does not exist.
-					.catch(throughThePower)
 			: throughThePower();
 	// A pick without solutions, or a page past the last one, is answered from
 	// the counts above and reads nothing: most of the million possible picks

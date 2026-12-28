@@ -21,7 +21,7 @@ import { requestVersions } from '$lib/server/cache';
 // for their data (in-page navigation), the sitemap and the CSV export, without
 // the cookie of a signed-in editor. Form
 // results, redirects, errors and other endpoints go the normal way. Without the Cache API (the dev
-// server, *.workers.dev) or before migration 0055 nothing is cached.
+// server, *.workers.dev) nothing is cached.
 
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 // Endpoints that set their own caching, and form actions (?/name).
@@ -32,7 +32,7 @@ const CACHED_FILES = new Set(['/sitemap.xml', '/export.csv']);
 const CACHED_TYPES = /^(text\/html|application\/xml|text\/xml|text\/csv)/;
 
 // The version a page is kept under: that of its power for a category page or a
-// category's export (migration 0082), and site_version for every other page.
+// category's export, and site_version for every other page.
 async function versions(event: RequestEvent) {
 	const db = event.platform?.env.DB;
 	if (!db) return null;
@@ -45,10 +45,7 @@ async function versions(event: RequestEvent) {
 			        (SELECT version FROM research_version WHERE id = 1) AS research`
 		)
 		.bind(...(power ? [power] : []))
-		.first<{ site: number | null; research: number | null }>()
-		// research_version does not exist before migration 0055, power_versions
-		// not before migration 0082.
-		.catch(() => null);
+		.first<{ site: number | null; research: number | null }>();
 	const own = reading.then((row) => row?.site ?? null);
 	if (power) shared.powers.set(power, own);
 	else shared.site = own;
