@@ -25,7 +25,7 @@ import { requestVersions } from '$lib/server/cache';
 
 const MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 // Endpoints that set their own caching, and form actions (?/name).
-const NOT_A_PAGE = /\.(csv|xml|txt|md|png|svg|ico|js|css|json)$|\/files\/|\/__/;
+const NOT_A_PAGE = /\.(csv|xml|txt|md|png|svg|ico|js|css|json)$|\/files\/|\/__|^\/download\/?$/;
 // Two endpoints are cached like pages: both are built from the database and
 // asked for often by crawlers, and both change only with the data.
 const CACHED_FILES = new Set(['/sitemap.xml', '/export.csv']);

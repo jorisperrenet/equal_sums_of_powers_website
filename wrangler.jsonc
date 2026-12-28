@@ -16,6 +16,8 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	// The file of all solutions, built once a day (src/routes/download/+server.ts).
+	"r2_buckets": [{ "binding": "EXPORTS", "bucket_name": "powersums-export" }],
 	// Change notifications to the site owner (see README, "Notifications").
 	// The recipient is the secret NOTIFY_TO and is not stored here.
 	"send_email": [{ "name": "NOTIFY_EMAIL" }],

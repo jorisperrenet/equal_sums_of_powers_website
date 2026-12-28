@@ -1,5 +1,6 @@
 import type {
 	D1Database,
+	R2Bucket,
 	SendEmail,
 	ExecutionContext,
 	IncomingRequestCfProperties
@@ -21,6 +22,8 @@ declare global {
 		interface Platform {
 			env: {
 				DB: D1Database;
+				// Holds the file of all solutions (src/routes/download/+server.ts).
+				EXPORTS?: R2Bucket;
 				// Change notifications to the site owner; all three are optional.
 				NOTIFY_EMAIL?: SendEmail;
 				NOTIFY_TO?: string;

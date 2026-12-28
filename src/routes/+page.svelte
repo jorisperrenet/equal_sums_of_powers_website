@@ -867,6 +867,13 @@
 							<a href={resolve('/research/search-coverage/')} class="text-[#0645ad] hover:underline"
 								>Search coverage</a
 							>
+							<a
+								href={resolve('/download')}
+								rel="nofollow"
+								download
+								data-sveltekit-reload
+								class="text-[#0645ad] hover:underline">Download all solutions (CSV)</a
+							>
 						</p>
 					</div>
 					<div
