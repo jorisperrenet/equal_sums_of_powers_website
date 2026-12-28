@@ -4,9 +4,8 @@ import { buildFullExport } from '$lib/server/full-export';
 
 // Every solution in one CSV file (src/lib/server/full-export.ts). The file is
 // kept in the bucket and handed over as it is: a download reads nothing from
-// the database. A copy older than a day is still handed over, and a new one is
-// built behind that request for the next; only the very first request waits
-// for the file to be built.
+// the database. A copy older than a day is built anew first, so the request
+// that finds it old waits a few seconds and gets the new file.
 
 export const trailingSlash = 'never';
 
@@ -47,19 +46,23 @@ export const GET: RequestHandler = async ({ platform }) => {
 	const bucket = platform?.env.EXPORTS;
 	if (!platform || !bucket) return new Response('The download is not available.', { status: 503 });
 
-	const kept = await bucket.get(KEY);
+	const kept = await bucket.head(KEY);
 	if (kept) {
-		if (Date.now() - kept.uploaded.getTime() > DAY) {
-			platform.ctx.waitUntil(
-				build(bucket, platform.env.DB).catch((cause) => {
+		const fresh = Date.now() - kept.uploaded.getTime() <= DAY;
+		// An old copy is rebuilt before it is handed over. If another request is
+		// already building, or the build fails, the old copy is handed over.
+		const text = fresh
+			? null
+			: await build(bucket, platform.env.DB).catch((cause) => {
 					console.error(
 						'building the export failed:',
 						cause instanceof Error ? cause.message : cause
 					);
-				})
-			);
-		}
-		return file(kept.body, kept.uploaded);
+					return null;
+				});
+		if (text !== null) return file(text, new Date());
+		const copy = await bucket.get(KEY);
+		if (copy) return file(copy.body, copy.uploaded);
 	}
 	const text = await build(bucket, platform.env.DB);
 	if (text === null) {
