@@ -1535,6 +1535,10 @@
 								{TARGET_MAX.toLocaleString('en-US')}; a common factor is allowed unless <i>N</i> = 0.
 							</li>
 							<li>
+								For three cubes with <i>N</i> a cube or twice a cube: no term has more than 7 digits,
+								because formulas give infinitely many larger solutions.
+							</li>
+							<li>
 								No term has more than 100 digits, and the identity is not on the site already.
 							</li>
 						</ul>

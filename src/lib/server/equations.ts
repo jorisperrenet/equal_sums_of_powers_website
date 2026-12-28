@@ -1,5 +1,6 @@
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
 import { MAX_TERM_DIGITS } from '$lib/terms';
+import { FORMULA_TARGET_MAX_DIGITS, formulaTarget } from '$lib/cube-formulas';
 import { cappedCategory, categoryCondition, closedCategory } from '$lib/category-conditions';
 
 export type CategoryShape = {
@@ -122,6 +123,17 @@ function requireNoCancellation(values: bigint[]) {
 	}
 }
 
+// Three cubes that sum to a cube or to twice a cube come from formulas without
+// end (src/lib/cube-formulas.ts), so those targets take terms up to a cap only.
+function requireWithinFormulaCap(target: bigint, max: bigint) {
+	if (!formulaTarget(target)) return;
+	if (max.toString().length > FORMULA_TARGET_MAX_DIGITS) {
+		throw new Error(
+			`When N is a cube or twice a cube, each term may have at most ${FORMULA_TARGET_MAX_DIGITS} digits: formulas give infinitely many larger solutions.`
+		);
+	}
+}
+
 function requireNoCrossSideCancellation(left: bigint[], right: bigint[]) {
 	const leftCounts = new Map<bigint, number>();
 	for (const value of left) {
@@ -205,6 +217,9 @@ export function parseAndVerify(rawInput: string, category: CategoryShape): Parse
 			throw new Error(`Not equal — the power sum differs from N by ${difference}.`);
 		}
 		const max = largest(signedTerms);
+		if (category.exponent === 3 && category.left_count === 3) {
+			requireWithinFormulaCap(BigInt(target), max);
+		}
 		let normalizedTerms = sortedSigned(signedTerms);
 		if (target === 0 && normalizedTerms[0] < 0n) {
 			normalizedTerms = normalizedTerms.map((term) => -term);
