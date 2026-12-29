@@ -55,18 +55,37 @@ export function closedCategory(categoryId: string): string | null {
 // (6, 3, 3) has thirteen polynomial families for k = 2, 6; their solutions
 // with all terms below 10^7 are listed (migration 0018). Its cap is 10^7
 // (migration 0017), and the two larger solutions stored before it stay.
-export const TERM_CAPS: Record<string, bigint> = {
-	'9-6-6': 10n ** 12n,
-	'9-5-7': 10n ** 12n,
-	'6-3-3': 10n ** 7n
+//
+// The power-16 categories below have no family, but their solutions are too
+// plentiful to list in full: a lattice search of December 2026 found thousands
+// in each, and the count roughly quadruples for every 5 added to the largest
+// term.
+type TermCap = { cap: bigint; reason: 'family' | 'plentiful' };
+
+export const TERM_CAPS: Record<string, TermCap> = {
+	'9-6-6': { cap: 10n ** 12n, reason: 'family' },
+	'9-5-7': { cap: 10n ** 12n, reason: 'family' },
+	'6-3-3': { cap: 10n ** 7n, reason: 'family' },
+	'16-14-14': { cap: 100n, reason: 'plentiful' },
+	'16-14-15': { cap: 70n, reason: 'plentiful' },
+	'16-14-16': { cap: 70n, reason: 'plentiful' },
+	'16-14-17': { cap: 70n, reason: 'plentiful' },
+	'16-14-18': { cap: 70n, reason: 'plentiful' },
+	'16-14-19': { cap: 70n, reason: 'plentiful' },
+	'16-15-15': { cap: 80n, reason: 'plentiful' },
+	'16-15-16': { cap: 60n, reason: 'plentiful' },
+	'16-15-17': { cap: 60n, reason: 'plentiful' },
+	'16-15-18': { cap: 60n, reason: 'plentiful' }
 };
 
 // What a submission whose largest term is `largest` is told when the category
 // has a cap and the term reaches it, or null.
 export function cappedCategory(categoryId: string, largest: bigint): string | null {
-	const cap = TERM_CAPS[categoryId];
-	if (cap === undefined || largest < cap) return null;
-	return `This category takes new solutions only with all terms below 10^${cap.toString().length - 1}: a parametric family gives infinitely many larger ones.`;
+	const entry = TERM_CAPS[categoryId];
+	if (entry === undefined || largest < entry.cap) return null;
+	return entry.reason === 'family'
+		? `This category takes new solutions only with all terms below 10^${entry.cap.toString().length - 1}: a parametric family gives infinitely many larger ones.`
+		: `This category takes new solutions only with all terms below ${entry.cap}: larger solutions are too plentiful to list.`;
 }
 
 export function categoryCondition(categoryId: string): CategoryCondition | undefined {

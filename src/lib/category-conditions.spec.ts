@@ -32,5 +32,15 @@ describe('categories with a cap on new solutions', () => {
 		expect(cappedCategory('9-4-6', 10n ** 20n)).toBeNull();
 		expect(cappedCategory('6-3-3', 10n ** 7n - 1n)).toBeNull();
 		expect(cappedCategory('6-3-3', 10n ** 7n)).toContain('below 10^7');
+		expect(cappedCategory('16-15-15', 79n)).toBeNull();
+		expect(cappedCategory('16-15-15', 80n)).toContain('below 80');
+		expect(cappedCategory('16-15-16', 59n)).toBeNull();
+		expect(cappedCategory('16-15-17', 60n)).toContain('too plentiful');
+		expect(cappedCategory('16-15-18', 60n)).toContain('below 60');
+		expect(cappedCategory('16-14-18', 69n)).toBeNull();
+		expect(cappedCategory('16-14-18', 70n)).toContain('below 70');
+		expect(cappedCategory('16-14-14', 99n)).toBeNull();
+		expect(cappedCategory('16-14-14', 100n)).toContain('below 100');
+		expect(cappedCategory('16-13-18', 99n)).toBeNull();
 	});
 });
