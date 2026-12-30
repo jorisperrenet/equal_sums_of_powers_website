@@ -1,7 +1,7 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions } from './$types';
 import { notify } from '$lib/server/notify';
-import { saveRevision, slugify, validatePostInput } from '$lib/server/research';
+import { currentEditor, saveRevision, slugify, validatePostInput } from '$lib/server/research';
 import { PENDING_FAMILIES_LIMIT, saveParameterization } from '$lib/server/parameterizations';
 import { familyMarkdown, readShape } from '$lib/parameterization';
 
@@ -13,14 +13,17 @@ const text = (data: FormData, name: string) =>
 // A visitor sends in a family. It becomes a research page that waits for
 // review, with the grade and one shape, whose example is checked here; an
 // editor checks the identity, edits the page if needed and publishes it.
+// An editor who sends one in gets a draft under their own name and lands on
+// it, to add further shapes and publish.
 export const actions: Actions = {
 	default: async (event) => {
-		const { request, platform } = event;
+		const { request, platform, cookies } = event;
 		const db = platform?.env.DB;
 		if (!db) error(503, 'The database is not available.');
+		const editor = await currentEditor(db, cookies);
 		const data = await request.formData();
 		const values = {
-			name: text(data, 'name'),
+			name: editor ? editor.name : text(data, 'name'),
 			title: text(data, 'title'),
 			grade: text(data, 'grade'),
 			powers: text(data, 'powers'),
@@ -72,7 +75,7 @@ export const actions: Actions = {
 				 WHERE p.state = 'pending'`
 			)
 			.first<{ n: number }>();
-		if ((pending?.n ?? 0) >= PENDING_FAMILIES_LIMIT)
+		if (!editor && (pending?.n ?? 0) >= PENDING_FAMILIES_LIMIT)
 			return refuse(
 				'Too many parameterizations are waiting for review. Please try again later.',
 				429
@@ -88,12 +91,26 @@ export const actions: Actions = {
 		const post = await db
 			.prepare(
 				`INSERT INTO posts (slug, kind, state, submitted_by)
-				 VALUES (?, 'note', 'pending', ?) RETURNING id`
+				 VALUES (?, 'note', ?, ?) RETURNING id`
 			)
-			.bind(slug, values.name)
+			.bind(slug, editor ? 'draft' : 'pending', editor ? null : values.name)
 			.first<{ id: number }>();
-		await saveRevision(db, post!.id, { editorId: null, name: values.name }, input);
+		await saveRevision(
+			db,
+			post!.id,
+			{ editorId: editor?.id ?? null, name: values.name },
+			editor ? { ...input, comment: 'Created' } : input
+		);
 		await saveParameterization(db, post!.id, values.grade, [shape]);
+		if (editor) {
+			notify(event, {
+				subject: `Parameterization added as a draft: ${values.title}`,
+				by: editor.name,
+				path: `/research/${slug}/`,
+				details: ['It is a draft until an editor publishes it.']
+			});
+			redirect(303, `/research/${slug}/`);
+		}
 		notify(event, {
 			subject: `Parameterization submitted for review: ${values.title}`,
 			by: `${values.name} (visitor)`,

@@ -3,7 +3,7 @@
 	import { renderMarkdown } from '$lib/markdown';
 	import { familyMarkdown } from '$lib/parameterization';
 
-	let { form } = $props();
+	let { form, data } = $props();
 
 	// What was sent, when the form comes back with a message.
 	// svelte-ignore state_referenced_locally
@@ -59,6 +59,12 @@
 			the identity, its conditions, who found it and where it is published, and one solution it
 			produces. The site checks that solution; an editor checks the identity before it is shown.
 		</p>
+		{#if data.editor}
+			<p class="mt-2 max-w-3xl border border-[#888] bg-white px-3 py-2 text-sm">
+				Signed in as {data.editor.name}: the family becomes a draft page of yours. On that page you
+				can add further shapes, edit the text and publish it.
+			</p>
+		{/if}
 		{#if form?.message}
 			<p
 				class="mt-3 border border-[#a40000] bg-white px-3 py-2 text-sm text-[#a40000]"
@@ -69,17 +75,19 @@
 		{/if}
 		<form method="POST" class="mt-5 grid gap-6 lg:grid-cols-2">
 			<div class="min-w-0 space-y-4">
-				<div>
-					<label class="block text-sm font-bold" for="family-name">Your name</label>
-					<input
-						id="family-name"
-						name="name"
-						value={sent?.name ?? ''}
-						required
-						maxlength="80"
-						class={field}
-					/>
-				</div>
+				{#if !data.editor}
+					<div>
+						<label class="block text-sm font-bold" for="family-name">Your name</label>
+						<input
+							id="family-name"
+							name="name"
+							value={sent?.name ?? ''}
+							required
+							maxlength="80"
+							class={field}
+						/>
+					</div>
+				{/if}
 				<div>
 					<label class="block text-sm font-bold" for="family-title">Name of the family</label>
 					<p class="text-xs text-[#555]">Usually its discoverer and its shape: Sastry (5, 1, 5).</p>
@@ -212,7 +220,7 @@
 					>Website<input name="website" tabindex="-1" autocomplete="off" /></label
 				>
 				<button class="cursor-pointer bg-[#202020] px-4 py-1.5 text-sm text-white"
-					>Submit for review</button
+					>{data.editor ? 'Create the draft' : 'Submit for review'}</button
 				>
 			</div>
 			<div class="min-w-0">

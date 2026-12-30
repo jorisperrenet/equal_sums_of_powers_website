@@ -1,5 +1,12 @@
 import type { PageServerLoad } from './$types';
-import { allFamilies, bucketGrid } from '$lib/server/parameterizations';
+import {
+	allFamilies,
+	bucketGrid,
+	cellDivisions,
+	BUCKET_POWERS,
+	BUCKET_TERMS
+} from '$lib/server/parameterizations';
+import { cachedCategoryPaths } from '$lib/server/rendering';
 import { currentEditor } from '$lib/server/research';
 import { createQueryCache } from '$lib/server/cache';
 
@@ -9,10 +16,12 @@ import { createQueryCache } from '$lib/server/cache';
 // are not published, read live. With ?k=6&terms=8 only the families for that
 // power and that total number of terms are listed, and with ?k=5&shape=4,6
 // only those with 4 against 6 terms: the grid of a power links here for the
-// numbers of terms that have a family and no category.
+// numbers of terms that have a family and no category. Every cell of the
+// overview links here too, so for a cell the page also says what is known for
+// each way of dividing its terms over the two sides, with the categories.
 export const load: PageServerLoad = async ({ platform, cookies, url }) => {
 	const db = platform?.env.DB;
-	if (!db) return { families: [], grid: [], picked: null };
+	if (!db) return { families: [], grid: [], picked: null, cell: null };
 	const editor = await currentEditor(db, cookies);
 	const cached = createQueryCache(platform, url.origin, 'research');
 	const [families, grid] = await Promise.all([
@@ -33,7 +42,33 @@ export const load: PageServerLoad = async ({ platform, cookies, url }) => {
 		(!sides || left >= 1)
 			? { k, terms, sides: sides ? ([left, right] as [number, number]) : null }
 			: null;
+	const inGrid =
+		picked &&
+		!picked.sides &&
+		picked.k >= BUCKET_POWERS.from &&
+		picked.k <= BUCKET_POWERS.to &&
+		picked.terms >= BUCKET_TERMS.from &&
+		picked.terms <= BUCKET_TERMS.to;
+	let cell = null;
+	if (picked && inGrid) {
+		const [divisions, paths] = await Promise.all([
+			cached(`parameterizations/cell/${picked.k}/${picked.terms}`, () =>
+				cellDivisions(db, picked.k, picked.terms)
+			),
+			cachedCategoryPaths(db, platform, url.origin)()
+		]);
+		cell = {
+			state:
+				grid.find((row) => row.k === picked.k)?.cells.find((c) => c.r === picked.terms)?.state ??
+				'none',
+			divisions: divisions.map((division) => ({
+				...division,
+				path: paths[`${picked.k},${division.left},${division.right}`] ?? null
+			}))
+		};
+	}
 	return {
+		cell,
 		families: picked
 			? families.filter((family) =>
 					family.shapes.some(

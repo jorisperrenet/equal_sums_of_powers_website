@@ -123,8 +123,7 @@
 			sum of <i>k</i>-th powers. A cell is about all ways of dividing those terms over the two sides
 			together: a family for one division says nothing about the others. A cell also counts what
 			follows from recorded families and solutions by splitting a term into several or by adding
-			another solution. Click a cell with a family to list its families. The figure follows the one
-			in
+			another solution. Click a cell to see what is known for it. The figure follows the one in
 			<a
 				href="https://math.stackexchange.com/questions/5158923"
 				class="text-[#0645ad] hover:underline">Vepir's question on Math.SE</a
@@ -146,20 +145,20 @@
 								{@const current =
 									data.picked?.k === row.k && data.picked?.terms === cell.r && !data.picked.sides}
 								<td class={[shown(cell.state), current && 'current']}>
-									{#if cell.count}
-										<a
-											href="{resolve(
-												'/research/parameterizations/'
-											)}?k={row.k}&terms={cell.r}#families"
-											title={`k = ${row.k}, ${cell.r} terms: ${cell.count} ${cell.count === 1 ? 'family' : 'families'}`}
-											aria-label={`Power ${row.k}, ${cell.r} terms: ${about(cell.state)}, ${cell.count} recorded`}
-											>{STATE[shown(cell.state)].letter}</a
-										>
-									{:else}
-										<span title={`k = ${row.k}, ${cell.r} terms: ${about(cell.state)}`}
-											>{STATE[shown(cell.state)].letter}</span
-										>
-									{/if}
+									<a
+										href="{resolve(
+											'/research/parameterizations/'
+										)}?k={row.k}&terms={cell.r}#families"
+										rel="nofollow"
+										title={`k = ${row.k}, ${cell.r} terms: ${
+											cell.count
+												? `${cell.count} ${cell.count === 1 ? 'family' : 'families'}`
+												: about(cell.state)
+										}`}
+										aria-label={`Power ${row.k}, ${cell.r} terms: ${about(cell.state)}${
+											cell.count ? `, ${cell.count} recorded` : ''
+										}`}>{STATE[shown(cell.state)].letter}</a
+									>
 								</td>
 							{/each}
 						</tr>
@@ -176,7 +175,71 @@
 {/if}
 
 <div id="families" class="scroll-mt-4">
-	{#if data.picked}
+	{#if data.picked && data.cell}
+		{@const k = data.picked.k}
+		{@const state = shown(data.cell.state)}
+		<div class="mt-6 border border-[#888] bg-white px-3 py-2 text-sm leading-6">
+			<p>
+				<span class={['bucket-key', state]}>{STATE[state].letter}</span>
+				<b>{ordinal(k)} powers with {data.picked.terms} terms in all:</b>
+				{#if state === 'excluded' && data.picked.terms === 3}
+					none expected. One power against two is Fermat's equation, which has no solution in
+					positive whole numbers for powers above 2 (Wiles, 1995).
+				{:else if state === 'excluded'}
+					none expected. Lander, Parkin and Selfridge conjectured in 1967 that equal sums of
+					<i>k</i>-th powers have at least <i>k</i> terms in all; no solution with fewer is known.
+				{:else if state === 'none'}
+					no solution is recorded for any way of dividing the terms over the two sides. Where the
+					site has a category, none is known; where it has none, the site does not keep track.
+				{:else if state === 'known'}
+					solutions are known, but no family that gives infinitely many.
+				{:else if data.families.length}
+					{data.families.length}
+					{data.families.length === 1 ? 'family is' : 'families are'} recorded, listed below. A family
+					for several powers is listed when {ordinal(k)} powers are among them.
+				{:else}
+					no family is recorded with these numbers of terms, but one follows from a recorded family
+					by splitting a term into several or by adding another solution. The page of a category
+					below shows how.
+				{/if}
+			</p>
+			{#if state !== 'excluded' || data.cell.divisions.some((division) => division.path)}
+				<ul class="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+					{#each data.cell.divisions as division (division.left)}
+						{@const label = shapeHtml({
+							powers: [k],
+							left: division.left,
+							right: division.right
+						})}
+						<li>
+							{#if division.path}
+								<a href={resolve(division.path as '/')} class="text-[#0645ad] hover:underline"
+									>{@html label}</a
+								>{:else}{@html label}{/if}<span class="text-[#555]"
+								>: {division.state === null
+									? division.multigrade
+										? 'solutions among the multigrades, no category here'
+										: division.path
+											? 'no solution known'
+											: 'no category on this site, none recorded'
+									: division.state === 'known'
+										? 'solutions, no family'
+										: division.state.startsWith('family')
+											? `parametric family${division.state.endsWith('derived') ? ' (follows)' : ''}`
+											: `family on an elliptic curve${division.state.endsWith('derived') ? ' (follows)' : ''}`}</span
+							>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<p class="mt-1">
+				<a
+					href="{resolve('/research/parameterizations/')}#families"
+					class="text-[#0645ad] hover:underline">Show all families</a
+				>
+			</p>
+		</div>
+	{:else if data.picked}
 		<p class="mt-6 border border-[#888] bg-white px-3 py-2 text-sm">
 			{data.families.length}
 			{data.families.length === 1 ? 'family gives' : 'families give'} equal sums of {ordinal(
@@ -234,5 +297,7 @@
 		</ul>
 	</section>
 {:else}
-	<p class="mt-6 text-sm text-[#444]">No parameterization has been recorded yet.</p>
+	{#if !data.picked}
+		<p class="mt-6 text-sm text-[#444]">No parameterization has been recorded yet.</p>
+	{/if}
 {/each}

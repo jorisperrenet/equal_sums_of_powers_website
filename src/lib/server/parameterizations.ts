@@ -480,6 +480,58 @@ export async function bucketGrid(db: D1Database): Promise<BucketRow[]> {
 	return rows;
 }
 
+// One cell of the overview, taken apart: every way of dividing its terms over
+// the two sides (the shorter side first), with what is known for that division.
+export type CellDivision = {
+	left: number;
+	right: number;
+	state: 'family' | 'elliptic' | 'family derived' | 'elliptic derived' | 'known' | null;
+	// Solutions of this power and division among the multigrades that have no
+	// category: they hold for it, but are listed on the Multigrade page only.
+	multigrade: boolean;
+};
+
+export async function cellDivisions(
+	db: D1Database,
+	k: number,
+	terms: number
+): Promise<CellDivision[]> {
+	const [data, multigrades] = await Promise.all([
+		stepData(db, k),
+		rowsOf(
+			db
+				.prepare(
+					`SELECT DISTINCT left_count AS a, right_count AS b FROM multigrades
+					 WHERE left_count + right_count = ? AND exponents LIKE ?`
+				)
+				.bind(terms, `%,${k},%`)
+				.all<{ a: number; b: number }>()
+		)
+	]);
+	const solved = data.solved.get(k) ?? [];
+	const reached = reachBySteps(data.bases.get(k) ?? [], solved);
+	const divisions: CellDivision[] = [];
+	for (let left = 1; left <= terms - left; left += 1) {
+		const right = terms - left;
+		const entry = reached.get(`${left},${right}`);
+		divisions.push({
+			left,
+			right,
+			state: entry
+				? entry.steps.length
+					? `${entry.grade} derived`
+					: entry.grade
+				: solved.some(([p, q]) => p === left && q === right)
+					? 'known'
+					: null,
+			multigrade: multigrades.some(
+				(row) => Math.min(row.a, row.b) === left && Math.max(row.a, row.b) === right
+			)
+		});
+	}
+	return divisions;
+}
+
 // Families derived from a recorded one.
 //
 // Two steps turn a family for one power k into another family for that power:
