@@ -100,6 +100,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		})[],
 		total: 0,
 		indexable: false,
+		pages: [] as string[],
 		largestFirst,
 		page,
 		pageSize: PAGE_SIZE
@@ -211,7 +212,11 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			? (await researchCached('parameterization-steps', () => loadStepRows(db))).shapes
 			: [];
 	const gridGrades = gradesForPowers(familyShapes, picked);
-	if (picked.length >= 2) {
+	// A pick that no solution and no family holds for gets the page without the
+	// grid of numbers of terms: most of the million possible picks are like that,
+	// a crawler may ask for any of them, and the grid is the costly part.
+	const nothing = picked.length > 0 && !matching.length && !Object.keys(gridGrades).length;
+	if (picked.length >= 2 && !nothing) {
 		for (const [a, [from, to]] of gridRows(edges, picked)) {
 			for (let b = from; b <= to; b += 1) {
 				if (shapeAllowed(edges, picked, a, b)) put(a, b, true);
@@ -381,37 +386,40 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// as on the References page: by their place in the list of all references.
 	type RowReference = { id: number; number: number; title: string; role: 'tool' | 'source' };
 	const ownIds = rows.filter((row) => row.category_id === null).map((row) => row.id);
-	const resources = await cached(
-		`multigrade-references:${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
-		async () => {
-			const byRow: Record<string, RowReference[]> = {};
-			if (!ownIds.length) return byRow;
-			const all = await createQueryCache(
-				platform,
-				url.origin,
-				'references'
-			)('reference-ids', () =>
-				db.prepare('SELECT id FROM resources ORDER BY id ASC').all<{ id: number }>()
-			);
-			const numbers = new Map(all.results.map((reference, index) => [reference.id, index + 1]));
-			for (let start = 0; start < ownIds.length; start += 90) {
-				const chunk = ownIds.slice(start, start + 90);
-				const linked = await db
-					.prepare(
-						`SELECT x.multigrade_id AS row_id, r.id, r.title, x.role
+	// A page without rows of the multigrade table has no references to look up,
+	// and asks the cache for nothing.
+	const resources = !ownIds.length
+		? ({} as Record<string, RowReference[]>)
+		: await cached(
+				`multigrade-references:${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
+				async () => {
+					const byRow: Record<string, RowReference[]> = {};
+					const all = await createQueryCache(
+						platform,
+						url.origin,
+						'references'
+					)('reference-ids', () =>
+						db.prepare('SELECT id FROM resources ORDER BY id ASC').all<{ id: number }>()
+					);
+					const numbers = new Map(all.results.map((reference, index) => [reference.id, index + 1]));
+					for (let start = 0; start < ownIds.length; start += 90) {
+						const chunk = ownIds.slice(start, start + 90);
+						const linked = await db
+							.prepare(
+								`SELECT x.multigrade_id AS row_id, r.id, r.title, x.role
 						 FROM multigrade_resources x JOIN resources r ON r.id = x.resource_id
 						 WHERE x.multigrade_id IN (${chunk.map(() => '?').join(', ')})
 						 ORDER BY CASE x.role WHEN 'tool' THEN 0 ELSE 1 END, x.rowid DESC`
-					)
-					.bind(...chunk)
-					.all<{ row_id: string; id: number; title: string; role: 'tool' | 'source' }>();
-				for (const { row_id, id, title, role } of linked.results) {
-					(byRow[row_id] ??= []).push({ id, number: numbers.get(id) ?? id, title, role });
+							)
+							.bind(...chunk)
+							.all<{ row_id: string; id: number; title: string; role: 'tool' | 'source' }>();
+						for (const { row_id, id, title, role } of linked.results) {
+							(byRow[row_id] ??= []).push({ id, number: numbers.get(id) ?? id, title, role });
+						}
+					}
+					return byRow;
 				}
-			}
-			return byRow;
-		}
-	);
+			);
 
 	// A selection is a page of its own for search engines when it is a system the
 	// archive has solutions of: exactly its powers (those that hold as written),
@@ -426,10 +434,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	return {
 		...empty,
 		indexable,
+		// The selections that are pages of their own: the page writes an address
+		// for these and for no other.
+		pages: [...indexableSelections(groups)],
 		shape,
 		// The infinite families that hold for all the picked powers (migration 0089).
 		parameterizations:
-			picked.length >= 2
+			picked.length >= 2 && !nothing
 				? await researchCached(
 						`parameterizations/${picked.join('.')}:${shape?.join('.') ?? ''}`,
 						() =>

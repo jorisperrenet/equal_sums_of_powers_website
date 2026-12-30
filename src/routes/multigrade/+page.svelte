@@ -4,6 +4,8 @@
 	import 'katex/dist/katex.min.css';
 	import { multigradeEquationTex } from '$lib/category-tex';
 	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
+	import { selectionKey } from '$lib/multigrade-selections';
 	import SiteHeader from '$lib/components/SiteHeader.svelte';
 	import PowerStrip from '$lib/components/PowerStrip.svelte';
 	import Parameterizations from '$lib/components/Parameterizations.svelte';
@@ -35,6 +37,30 @@
 			page > 1 ? `page=${page}` : ''
 		].filter(Boolean);
 		return `${resolve('/multigrade/')}${parts.length ? `?${parts.join('&')}` : ''}`;
+	}
+
+	// A link to a selection. Only the selections that are pages of their own
+	// (one power, or a system the archive has solutions of) get an address in the
+	// page. The others, a million combinations, are reached by a click alone:
+	// a crawler that reads addresses out of the page then finds none to walk.
+	const ownPages = $derived(new Set(data.pages));
+	function link(powers: number[], shape: [number, number] | null = null) {
+		const address = href(powers, shape);
+		if ((powers.length <= 1 && !shape) || ownPages.has(selectionKey(powers, shape))) {
+			return { href: address };
+		}
+		// The address is built with resolve() in href().
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		const open = () => goto(address, { noScroll: true });
+		return {
+			role: 'link' as const,
+			style: 'cursor: pointer',
+			tabindex: 0,
+			onclick: open,
+			onkeydown: (event: KeyboardEvent) => {
+				if (event.key === 'Enter') open();
+			}
+		};
 	}
 
 	// A click adds or removes a power.
@@ -222,7 +248,7 @@
 						{@const on = data.picked.includes(power)}
 						{@const off = !on && count === 0}
 						<a
-							href={href(toggled(power))}
+							{...link(toggled(power))}
 							data-sveltekit-noscroll
 							rel="nofollow"
 							aria-current={on ? 'true' : undefined}
@@ -297,11 +323,11 @@
 															onmouseenter={() => (hovered = { a: row.a, ...cell })}
 														>
 															<a
-																href={href(data.picked, current ? null : [row.a, b])}
+																{...link(data.picked, current ? null : [row.a, b])}
 																data-sveltekit-noscroll
 																rel="nofollow"
 																aria-current={current ? 'true' : undefined}
-																aria-label={`${row.a} against ${b} terms: ${cell.count.toLocaleString('en-US')} verified${grade ? `, infinitely many known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})` : ''}`}
+																aria-label={`${row.a} against ${b} terms: ${cell.count < 1000 ? cell.count : cell.count.toLocaleString('en-US')} verified${grade ? `, infinitely many known (${grade === 'family' ? 'parametric family' : 'elliptic curve'})` : ''}`}
 																class={[
 																	cell.within && tint(cell.count),
 																	current && 'current',
@@ -320,7 +346,7 @@
 															class={['has', !cell.within && 'families-only']}
 															onmouseenter={() => (hovered = { a: row.a, ...cell })}
 															><a
-																href={href(data.picked, current ? null : [row.a, b])}
+																{...link(data.picked, current ? null : [row.a, b])}
 																data-sveltekit-noscroll
 																rel="nofollow"
 																aria-current={current ? 'true' : undefined}

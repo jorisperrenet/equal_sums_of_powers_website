@@ -115,6 +115,29 @@ const STORED = new RegExp(
 		].join('|') +
 		')$'
 );
+// The few lists that nearly every request reads are also kept in the memory of
+// the running Worker, parsed: fetching one from the cache and parsing it again
+// for each request was a good part of the CPU time of a page that is not itself
+// cached (a selection of the Multigrade page nobody asked for before). The key
+// carries the version, so a change of the data is a new entry; the values are
+// frozen, since every request gets the same object.
+const IN_MEMORY = /^(powers|multigrade-groups|parameterization-steps|equality-shapes\/\d+)$/;
+const MAX_IN_MEMORY = 64;
+const inMemory = new Map<string, unknown>();
+function frozen<T>(value: T): T {
+	if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const inner of Object.values(value)) frozen(inner);
+	}
+	return value;
+}
+function remember<T>(cacheKey: string, key: string, value: T): T {
+	if (!IN_MEMORY.test(key)) return value;
+	if (inMemory.size >= MAX_IN_MEMORY) inMemory.delete(inMemory.keys().next().value!);
+	inMemory.set(cacheKey, frozen(value));
+	return value;
+}
+
 // Results larger than this are not kept in the database.
 const MAX_STORED_LENGTH = 1_000_000;
 
@@ -158,8 +181,9 @@ export function createQueryCache(
 		const { scope, version } = found;
 
 		const cacheKey = `${origin}/__cache/${__DATA_SHAPE__}/${scope}${version}/${key}`;
+		if (!versions.skipCache && inMemory.has(cacheKey)) return inMemory.get(cacheKey) as never;
 		const hit = versions.skipCache ? undefined : await cache.match(cacheKey);
-		if (hit) return hit.json();
+		if (hit) return remember(cacheKey, key, await hit.json());
 
 		const keep = (text: string) => {
 			const response = new Response(text, {
@@ -183,7 +207,7 @@ export function createQueryCache(
 				.first<string>('value');
 			if (row !== null) {
 				keep(row);
-				return JSON.parse(row);
+				return remember(cacheKey, key, JSON.parse(row));
 			}
 		}
 
@@ -202,6 +226,7 @@ export function createQueryCache(
 					.catch(() => undefined)
 			);
 		}
-		return value;
+		// Through JSON, as every later request gets it.
+		return remember(cacheKey, key, IN_MEMORY.test(key) ? JSON.parse(text) : value);
 	};
 }

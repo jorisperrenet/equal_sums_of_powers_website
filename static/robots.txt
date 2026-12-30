@@ -9,4 +9,12 @@ Disallow: /export.csv
 Disallow: /*sort=date
 Disallow: /*order=
 
+# Meta's crawlers. (meta-externalagent is refused in the part of this file that
+# Cloudflare writes, above this one on the live site.) facebookexternalhit stays
+# allowed: it only fetches a page somebody shared, for the link preview.
+User-agent: meta-externalfetcher
+User-agent: meta-webindexer
+User-agent: FacebookBot
+Disallow: /
+
 Sitemap: https://powersums.jorisperrenet.com/sitemap.xml
