@@ -17,7 +17,6 @@
 	import { paginationPages } from '$lib/pagination';
 	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { stickyHeader } from '$lib/sticky-header';
-	import { fitColumns } from '$lib/fit-columns';
 	import { parseStoredTerms } from '$lib/terms';
 	import type { PageData } from './$types';
 
@@ -425,7 +424,7 @@
 		</div>
 		{#if data.rows.length}
 			<div class="relative overflow-x-auto border border-[#aaa] bg-white">
-				<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
+				<table class="w-full border-collapse text-sm" use:stickyHeader>
 					<thead>
 						<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 							<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
@@ -450,10 +449,10 @@
 									<div class="identity-line">
 										{#each identity.left as term, i (i)}<span class="term"
 												>{#if i}<span class="px-1">+</span>{/if}{term}<sup><i>k</i></sup></span
-											><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
+											>{/each}{#each identity.right as term, i (i)}<span class="term"
 												>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
 													>{/if}{term}<sup><i>k</i></sup></span
-											><wbr />{/each}
+											>{/each}
 									</div>
 								</td>
 								<td class="sol-cell">

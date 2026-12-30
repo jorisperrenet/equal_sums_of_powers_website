@@ -213,17 +213,22 @@ body {
 }
 
 /* The identity column of a result table (see identityTerms in +page.svelte).
-   A long identity wraps between its terms, never inside one, and its further
-   lines are indented, so that the other columns stay in view. */
+   An identity stays on one line. A long one scrolls sideways within its own
+   cell, which is at most nearly as wide as a phone's screen, so that the other
+   columns stay where they are; a table too wide for the page scrolls sideways
+   as a whole. Nothing is measured: a script used to size the columns from
+   their contents, and laid a table of long identities out three times over
+   for it, which a phone took seconds to do. */
 .identity {
-	padding-left: calc(0.5rem + 1.5em);
-	text-indent: -1.5em;
+	padding-left: 0.5rem;
 	line-height: 1.75;
 }
-.identity .term {
-	display: inline-block;
-	text-indent: 0;
+.identity-line {
+	max-width: min(calc(94vw - 3.5rem), 38rem);
+	overflow-x: auto;
+	overflow-y: hidden;
 	white-space: nowrap;
+	scrollbar-width: thin;
 }
 
 /* The Multigrade page draws its grid of numbers of terms as a category matrix.
@@ -239,48 +244,6 @@ body {
 }
 .category-matrix td.beyond a {
 	color: #555;
-}
-
-/* While src/lib/fit-columns.ts measures a table: first every entry on one
-   line, then every entry broken as far as it will go. */
-table.measuring-columns {
-	width: max-content !important;
-	min-width: 0 !important;
-}
-table.measuring-columns-least {
-	width: 0 !important;
-	min-width: 0 !important;
-}
-table.measuring-columns th,
-table.measuring-columns td,
-table.measuring-columns-least th,
-table.measuring-columns-least td {
-	width: auto !important;
-	min-width: 0 !important;
-}
-table.measuring-columns th,
-table.measuring-columns td {
-	white-space: nowrap !important;
-}
-/* On a narrow screen an identity stays on one line and scrolls sideways within
-   its own cell, whose width fitColumns sets, so that the other columns stay
-   where they are. */
-table.identity-scrolls td.identity {
-	padding-left: 0.5rem;
-}
-table.identity-scrolls .identity-line {
-	max-width: var(--identity-width, none);
-	overflow-x: auto;
-	overflow-y: hidden;
-	text-indent: 0;
-	white-space: nowrap;
-	scrollbar-width: thin;
-}
-table.identity-scrolls .identity-line wbr {
-	display: none;
-}
-table.measuring-columns .identity-line {
-	max-width: none !important;
 }
 
 /* Parameterizations (src/lib/components/Parameterizations.svelte). The grade of

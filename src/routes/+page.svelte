@@ -13,7 +13,6 @@
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
 	import { stickyHeader } from '$lib/sticky-header';
-	import { fitColumns } from '$lib/fit-columns';
 	import { AUTO_CATEGORY } from '$lib/auto-category';
 	import { formatAlso, parseAlso, signedNote } from '$lib/multigrade';
 	import { paginationPages } from '$lib/pagination';
@@ -570,10 +569,7 @@
 	{/if}
 {/snippet}
 
-<!-- An identity as a run of terms. Each term, with the sign or the equals sign
-     before it, stays in one piece, and the run may break between terms: a long
-     identity then takes several lines in its column instead of pushing the
-     other columns out of sight (see .identity in layout.css). -->
+<!-- An identity as a run of terms, on one line (see .identity in layout.css). -->
 {#snippet identityTerms(
 	identity: ReturnType<typeof normalizeIdentity>,
 	exponent: number,
@@ -582,10 +578,10 @@
 	{#each identity.left as term, i (i)}<span class="term"
 			>{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
 				>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup>{exponent}</sup></span
-		><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
+		>{/each}{#each identity.right as term, i (i)}<span class="term"
 			>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
 				>{/if}{term}{#if format !== 'target'}<sup>{exponent}</sup>{/if}</span
-		><wbr />{/each}{#if format === 'near_miss'}<span class="term"
+		>{/each}{#if format === 'near_miss'}<span class="term"
 			><span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1</span
 		>{/if}
 {/snippet}
@@ -1044,7 +1040,7 @@
 					</h1>
 				</div>
 				<div class="relative mt-4 overflow-x-auto border border-[#aaa] bg-white">
-					<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
+					<table class="w-full border-collapse text-sm" use:stickyHeader>
 						<thead>
 							<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 								<th class="border-r border-[#bbb] px-2 py-1.5 font-bold whitespace-nowrap"
@@ -1364,7 +1360,7 @@
 
 				{#if data.submissions.length}
 					<div class="relative mt-4 overflow-x-auto border border-[#aaa] bg-white">
-						<table class="w-full border-collapse text-sm" use:fitColumns use:stickyHeader>
+						<table class="w-full border-collapse text-sm" use:stickyHeader>
 							<thead>
 								<tr class="border-b border-[#888] bg-[#e5e5e0] text-left">
 									<th class="border-r border-[#bbb] px-2 py-1.5 font-bold">Identity</th>
