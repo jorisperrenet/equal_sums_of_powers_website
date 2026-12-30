@@ -59,7 +59,8 @@ export function closedCategory(categoryId: string): string | null {
 // The power-16 categories below have no family, but their solutions are too
 // plentiful to list in full: a lattice search of December 2026 found thousands
 // in each, and the count roughly quadruples for every 5 added to the largest
-// term.
+// term. Three power-17 categories follow them since a sieve of 30 December
+// 2026 found over a thousand more in each.
 type TermCap = { cap: bigint; reason: 'family' | 'plentiful' };
 
 export const TERM_CAPS: Record<string, TermCap> = {
@@ -75,7 +76,10 @@ export const TERM_CAPS: Record<string, TermCap> = {
 	'16-15-15': { cap: 80n, reason: 'plentiful' },
 	'16-15-16': { cap: 60n, reason: 'plentiful' },
 	'16-15-17': { cap: 60n, reason: 'plentiful' },
-	'16-15-18': { cap: 60n, reason: 'plentiful' }
+	'16-15-18': { cap: 60n, reason: 'plentiful' },
+	'17-14-20': { cap: 90n, reason: 'plentiful' },
+	'17-15-19': { cap: 90n, reason: 'plentiful' },
+	'17-16-18': { cap: 90n, reason: 'plentiful' }
 };
 
 // What a submission whose largest term is `largest` is told when the category

@@ -42,5 +42,10 @@ describe('categories with a cap on new solutions', () => {
 		expect(cappedCategory('16-14-14', 99n)).toBeNull();
 		expect(cappedCategory('16-14-14', 100n)).toContain('below 100');
 		expect(cappedCategory('16-13-18', 99n)).toBeNull();
+		expect(cappedCategory('17-16-18', 89n)).toBeNull();
+		expect(cappedCategory('17-16-18', 90n)).toContain('below 90');
+		expect(cappedCategory('17-15-19', 90n)).toContain('too plentiful');
+		expect(cappedCategory('17-14-20', 95n)).toContain('below 90');
+		expect(cappedCategory('17-16-17', 95n)).toBeNull();
 	});
 });
