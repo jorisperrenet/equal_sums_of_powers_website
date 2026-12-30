@@ -30,14 +30,27 @@ export function powerPath(exponent: number) {
 }
 
 // The powers of the site with their numbers of solutions, for the bar of
-// powers: 18 rows, where the categories table has two thousand.
+// powers: 18 rows, where the categories table has two thousand. Each tab leads
+// straight to the power's category with the most results, the one /4th-powers/
+// redirects to ([power]/+page.server.ts, the same order): a click on a tab is
+// then one request, where the redirect made it two in a row.
 export async function loadPowers(db: D1Database) {
+	const order = 'submission_count DESC, left_count + right_count, left_count, id';
 	const result = await db
-		.prepare('SELECT exponent, solution_count FROM power_versions ORDER BY exponent')
-		.all<{ exponent: number; solution_count: number }>();
-	return result.results.map(({ exponent, solution_count }) => ({
+		.prepare(
+			`SELECT exponent, solution_count,
+			        COALESCE(
+			          (SELECT id FROM categories c WHERE c.exponent = p.exponent
+			             AND c.submission_count > 0 ORDER BY ${order} LIMIT 1),
+			          (SELECT id FROM categories c WHERE c.exponent = p.exponent
+			           ORDER BY ${order} LIMIT 1)
+			        ) AS landing
+			 FROM power_versions p ORDER BY exponent`
+		)
+		.all<{ exponent: number; solution_count: number; landing: string | null }>();
+	return result.results.map(({ exponent, solution_count, landing }) => ({
 		exponent,
-		path: powerPath(exponent),
+		path: `${powerPath(exponent)}${landing ? `${landing}/` : ''}`,
 		total: Number(solution_count)
 	}));
 }
