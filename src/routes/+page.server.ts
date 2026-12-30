@@ -1,3 +1,4 @@
+import { pack } from '$lib/packed';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { indexNow } from '$lib/server/indexnow';
@@ -234,8 +235,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	if (url.pathname === '/' && url.searchParams.get('view') === 'recent') redirect(308, '/');
 	if (!db) {
 		return {
-			categories: [],
-			submissions: [],
+			categories: pack([] as CategoryRow[]),
+			submissions: pack([] as SubmissionRow[]),
 			coverage: null,
 			researchPosts: [],
 			parameterizations: [] as Family[],
@@ -245,8 +246,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			viewedShape: null as ViewedShape | null,
 			derivedFamily: null as DerivedFamily | null,
 			recentResults: [],
-			references: [],
-			targetCoverage: [],
+			references: pack([] as ResourceRow[]),
+			targetCoverage: pack([] as TargetCoverageRow[]),
 			families: [] as FamilyRow[],
 			familyFilter: null as string | null,
 			alsoOptions: [] as AlsoOption[],
@@ -254,7 +255,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			alsoShown: false,
 			selectedCategory: '7-4-4',
 			showRecent,
-			notationFormulas,
+			notationFormulas: notationFormulas as typeof notationFormulas | null,
 			page: 1,
 			pageSize,
 			sort: 'date' as const,
@@ -852,11 +853,15 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	return {
 		// Only the categories of the power being read travel to the page: the site
 		// has close to two thousand, and the selector shows one power at a time.
-		categories: showRecent
-			? []
-			: categories.filter((category) => category.exponent === selectedCategoryRow?.exponent),
+		// The lists travel as rows of values under one line of field names
+		// (src/lib/packed.ts).
+		categories: pack(
+			showRecent
+				? []
+				: categories.filter((category) => category.exponent === selectedCategoryRow?.exponent)
+		),
 		powers,
-		submissions: submissions.results,
+		submissions: pack(submissions.results),
 		coverage,
 		researchPosts: await researchPostsReading,
 		parameterizations: await parameterizationsReading,
@@ -866,8 +871,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		viewedShape: await viewedShapeReading,
 		derivedFamily: await derivedFamilyReading,
 		recentResults: recentResults.results,
-		references: references.results,
-		targetCoverage: targetCoverage.results,
+		references: pack(references.results),
+		targetCoverage: pack(targetCoverage.results),
 		families,
 		familyFilter,
 		alsoOptions,
@@ -886,7 +891,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		sort,
 		reversed,
 		showRecent,
-		notationFormulas,
+		// The welcome text of the home page is the only place they are shown.
+		notationFormulas: showRecent ? notationFormulas : null,
 		page,
 		pageSize,
 		// The number of rows listed, which a family filter narrows.
@@ -901,13 +907,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		// category page; on the home page the ones it names and those of the
 		// recent results. A category's id begins with its power, which is all a
 		// path needs.
-		categoryPaths: Object.fromEntries([
-			...categories.map((category) => [category.id, categoryPath(category)]),
-			...(showRecent ? [...HOME_PAGE_CATEGORIES, ...recentCategoryIds] : []).flatMap((id) => {
+		// On a category page the browser works the paths out from the ids.
+		categoryPaths: Object.fromEntries(
+			(showRecent ? [...HOME_PAGE_CATEGORIES, ...recentCategoryIds] : []).flatMap((id) => {
 				const exponent = powerOfCategory(id);
 				return exponent ? [[id, categoryPath({ id, exponent })]] : [];
 			})
-		]),
+		) as Record<string, string>,
 		// Filtered lists of lower exponents are views of the category, not pages of their own.
 		noindex: requestedSort === 'date' || alsoParameter !== null
 	};

@@ -19,12 +19,30 @@
 	import { paginationPages } from '$lib/pagination';
 	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { parseStoredTerms } from '$lib/terms';
+	import { unpack } from '$lib/packed';
+	import { categoryPath } from '$lib/category-path';
 	import { categoryEquationHtml, categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 
 	type ArchiveHref =
 		`/${string}/${string}/` | `/${string}/${string}/?${string}` | `/${string}/${string}/#${string}`;
 
-	let { data, form } = $props();
+	let { data: sent, form } = $props();
+	// The lists arrive packed (src/lib/packed.ts), and the paths of this power's
+	// categories follow from their ids, so they are not sent.
+	const data = $derived.by(() => {
+		const categories = unpack(sent.categories);
+		return {
+			...sent,
+			categories,
+			submissions: unpack(sent.submissions),
+			references: unpack(sent.references),
+			targetCoverage: unpack(sent.targetCoverage),
+			categoryPaths: {
+				...sent.categoryPaths,
+				...Object.fromEntries(categories.map((category) => [category.id, categoryPath(category)]))
+			} as Record<string, string>
+		};
+	});
 
 	function initialEquation() {
 		return (form && 'equationInput' in form && form.equationInput) || '';
@@ -258,42 +276,6 @@
 		}
 	});
 
-	// A table opened by a click shows its first rows at once and the others a
-	// moment later. A hundred identities of thirty terms each took a phone two
-	// or three seconds to place, and nothing appeared until all were there; the
-	// part on screen is a fraction of that. The page as the server sends it,
-	// and one opened at a row further down (#n-123), has every row from the start.
-	const FIRST_ROWS = 15;
-	let rowsShown = $state(Infinity);
-	// Rows that are already on the page are kept as they are, which costs
-	// nothing: a table that keeps most of its rows (a column shown or hidden)
-	// is not cut short.
-	let onPage: Set<string> | null = null;
-	$effect.pre(() => {
-		const ids = data.submissions.map((submission) => submission.id);
-		const before = onPage;
-		onPage = new Set(ids);
-		if (before === null) return;
-		const kept = ids.filter((id) => before.has(id)).length;
-		if (ids.length <= FIRST_ROWS || kept * 2 > ids.length || location.hash) {
-			rowsShown = Infinity;
-			return;
-		}
-		rowsShown = FIRST_ROWS;
-		// After the first rows are on screen.
-		let timer = 0;
-		const frame = requestAnimationFrame(() => {
-			timer = window.setTimeout(() => (rowsShown = Infinity), 0);
-		});
-		return () => {
-			cancelAnimationFrame(frame);
-			clearTimeout(timer);
-		};
-	});
-	const shownSubmissions = $derived(
-		rowsShown < data.submissions.length ? data.submissions.slice(0, rowsShown) : data.submissions
-	);
-
 	$effect(() => {
 		if (!browser || !contributionStorageReady) return;
 		try {
@@ -422,41 +404,6 @@
 
 	function absoluteTerm(value: string | number) {
 		return isNegative(value) ? String(value).slice(1) : String(value);
-	}
-
-	// An identity as a run of terms, as HTML. Each term, with the sign or the
-	// equals sign before it, stays in one piece, and the run may break between
-	// terms: a long identity then takes several lines in its column instead of
-	// pushing the other columns out of sight (see .identity in layout.css).
-	// It is written as one string per row: a page of a hundred identities of
-	// thirty terms is then a hundred pieces for the browser to place, where a
-	// template would have it build and track some twelve thousand elements one
-	// by one, which a phone took a second over. Terms are integers; anything
-	// else in one is dropped.
-	const digits = (value: string | number) => String(value).replace(/[^0-9]/g, '');
-	function identityHtml(
-		identity: ReturnType<typeof normalizeIdentity>,
-		exponent: number,
-		format: 'equality' | 'near_miss' | 'target' | undefined
-	) {
-		const power = `<sup>${Number(exponent)}</sup>`;
-		let html = '';
-		identity.left.forEach((term, index) => {
-			const sign = index
-				? `<span class="px-1">${isNegative(term) ? '−' : '+'}</span>`
-				: isNegative(term)
-					? '−'
-					: '';
-			html += `<span class="term">${sign}${digits(term)}${power}</span><wbr>`;
-		});
-		identity.right.forEach((term, index) => {
-			const sign = index ? '<span class="px-1">+</span>' : '<span class="sol-eq">=</span>';
-			html += `<span class="term">${sign}${String(term).replace(/[^0-9-]/g, '')}${format === 'target' ? '' : power}</span><wbr>`;
-		});
-		if (format === 'near_miss') {
-			html += `<span class="term"><span class="px-1">${Number(identity.residual) < 0 ? '−' : '+'}</span>1</span>`;
-		}
-		return html;
 	}
 
 	function poweredTerms(terms: Array<string | number>, exponent: number) {
@@ -621,6 +568,26 @@
 			{categoryCondition(data.selectedCategory)?.about}
 		</p>
 	{/if}
+{/snippet}
+
+<!-- An identity as a run of terms. Each term, with the sign or the equals sign
+     before it, stays in one piece, and the run may break between terms: a long
+     identity then takes several lines in its column instead of pushing the
+     other columns out of sight (see .identity in layout.css). -->
+{#snippet identityTerms(
+	identity: ReturnType<typeof normalizeIdentity>,
+	exponent: number,
+	format: 'equality' | 'near_miss' | 'target' | undefined
+)}
+	{#each identity.left as term, i (i)}<span class="term"
+			>{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
+				>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup>{exponent}</sup></span
+		><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
+			>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
+				>{/if}{term}{#if format !== 'target'}<sup>{exponent}</sup>{/if}</span
+		><wbr />{/each}{#if format === 'near_miss'}<span class="term"
+			><span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1</span
+		>{/if}
 {/snippet}
 
 <!-- The tools column of a result row: every reference as its number, tools
@@ -885,21 +852,21 @@
 					<div class="min-w-0 space-y-3 text-sm leading-6 text-[#333]">
 						<p>This site collects known solutions of equal sums of like powers.</p>
 						<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
-							<dt>{@html data.notationFormulas.equalLabel}</dt>
+							<dt>{@html data.notationFormulas?.equalLabel}</dt>
 							<dd>
 								<span class="block overflow-x-auto overflow-y-hidden"
-									>{@html data.notationFormulas.equalEquation}</span
+									>{@html data.notationFormulas?.equalEquation}</span
 								>
 								Equal sums of positive <i>k</i>-th powers, with
-								{@html data.notationFormulas.aLeB}.
+								{@html data.notationFormulas?.aLeB}.
 							</dd>
-							<dt>{@html data.notationFormulas.targetLabel}</dt>
+							<dt>{@html data.notationFormulas?.targetLabel}</dt>
 							<dd>
 								<span class="block overflow-x-auto overflow-y-hidden"
-									>{@html data.notationFormulas.targetEquation}</span
+									>{@html data.notationFormulas?.targetEquation}</span
 								>
 								Powers of positive or negative integers that add up to a target, for
-								{@html data.notationFormulas.targetRange}.
+								{@html data.notationFormulas?.targetRange}.
 							</dd>
 						</dl>
 						<p>
@@ -1110,7 +1077,7 @@
 										title={plainIdentity(result.left_terms, result.right_terms, result)}
 									>
 										<div class="identity-line">
-											{@html identityHtml(identity, result.exponent, result.format)}
+											{@render identityTerms(identity, result.exponent, result.format)}
 										</div>
 										<span class="sr-only select-none"
 											>({searchableIdentity(result.left_terms, result.right_terms, result)})</span
@@ -1421,7 +1388,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each shownSubmissions as submission (submission.id)}
+								{#each data.submissions as submission (submission.id)}
 									{@const identity = normalizeIdentity(
 										submission.left_terms,
 										submission.right_terms,
@@ -1437,7 +1404,7 @@
 											)}
 										>
 											<div class="identity-line">
-												{@html identityHtml(
+												{@render identityTerms(
 													identity,
 													selectedCategory!.exponent,
 													selectedCategory!.format

@@ -1,3 +1,4 @@
+import { categoryPath } from '$lib/category-path';
 import { error, type Cookies } from '@sveltejs/kit';
 import type { D1Database } from '@cloudflare/workers-types';
 import { RENDER_VERSION } from '$lib/render-core';
@@ -242,15 +243,7 @@ export async function loadCategoryPaths(db: D1Database): Promise<Record<string, 
 	return paths;
 }
 
-function ordinalSuffix(value: number): string {
-	const tens = value % 100;
-	if (tens >= 11 && tens <= 13) return 'th';
-	return ['th', 'st', 'nd', 'rd'][value % 10] ?? 'th';
-}
-
-export function categoryPath(category: { id: string; exponent: number }): string {
-	return `/${category.exponent}${ordinalSuffix(category.exponent)}-powers/${category.id}/`;
-}
+export { categoryPath };
 
 export type RelatedPost = {
 	slug: string;
