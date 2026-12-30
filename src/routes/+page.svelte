@@ -258,6 +258,42 @@
 		}
 	});
 
+	// A table opened by a click shows its first rows at once and the others a
+	// moment later. A hundred identities of thirty terms each took a phone two
+	// or three seconds to place, and nothing appeared until all were there; the
+	// part on screen is a fraction of that. The page as the server sends it,
+	// and one opened at a row further down (#n-123), has every row from the start.
+	const FIRST_ROWS = 15;
+	let rowsShown = $state(Infinity);
+	// Rows that are already on the page are kept as they are, which costs
+	// nothing: a table that keeps most of its rows (a column shown or hidden)
+	// is not cut short.
+	let onPage: Set<string> | null = null;
+	$effect.pre(() => {
+		const ids = data.submissions.map((submission) => submission.id);
+		const before = onPage;
+		onPage = new Set(ids);
+		if (before === null) return;
+		const kept = ids.filter((id) => before.has(id)).length;
+		if (ids.length <= FIRST_ROWS || kept * 2 > ids.length || location.hash) {
+			rowsShown = Infinity;
+			return;
+		}
+		rowsShown = FIRST_ROWS;
+		// After the first rows are on screen.
+		let timer = 0;
+		const frame = requestAnimationFrame(() => {
+			timer = window.setTimeout(() => (rowsShown = Infinity), 0);
+		});
+		return () => {
+			cancelAnimationFrame(frame);
+			clearTimeout(timer);
+		};
+	});
+	const shownSubmissions = $derived(
+		rowsShown < data.submissions.length ? data.submissions.slice(0, rowsShown) : data.submissions
+	);
+
 	$effect(() => {
 		if (!browser || !contributionStorageReady) return;
 		try {
@@ -1385,7 +1421,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each data.submissions as submission (submission.id)}
+								{#each shownSubmissions as submission (submission.id)}
 									{@const identity = normalizeIdentity(
 										submission.left_terms,
 										submission.right_terms,
