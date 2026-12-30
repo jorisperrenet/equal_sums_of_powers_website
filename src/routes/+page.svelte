@@ -19,6 +19,7 @@
 	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { parseStoredTerms } from '$lib/terms';
 	import { unpack } from '$lib/packed';
+	import { toggleIdentity } from '$lib/identity-toggle';
 	import { categoryPath } from '$lib/category-path';
 	import { categoryEquationHtml, categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 
@@ -1077,8 +1078,13 @@
 										class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base"
 										title={plainIdentity(result.left_terms, result.right_terms, result)}
 									>
-										<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-										<div class="identity-line" tabindex="0">
+										<div
+											class="identity-line"
+											role="button"
+											tabindex="0"
+											onclick={toggleIdentity}
+											onkeydown={toggleIdentity}
+										>
 											{@render identityTerms(identity, result.exponent, result.format)}
 										</div>
 										<span class="sr-only select-none"
@@ -1405,8 +1411,13 @@
 												selectedCategory!
 											)}
 										>
-											<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-											<div class="identity-line" tabindex="0">
+											<div
+												class="identity-line"
+												role="button"
+												tabindex="0"
+												onclick={toggleIdentity}
+												onkeydown={toggleIdentity}
+											>
 												{@render identityTerms(
 													identity,
 													selectedCategory!.exponent,

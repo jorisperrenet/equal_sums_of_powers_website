@@ -12,6 +12,7 @@
 	import { formatDate } from '$lib/dates';
 	import { hoverNotes } from '$lib/hover-notes';
 	import { normalizeIdentity } from '$lib/identity';
+	import { toggleIdentity } from '$lib/identity-toggle';
 	import { formatSignedSide, parseAlso, signedNote } from '$lib/multigrade';
 	import { capsOfSelection } from '$lib/multigrade-limits';
 	import { paginationPages } from '$lib/pagination';
@@ -445,9 +446,19 @@
 								format: 'equality'
 							})}
 							<tr class="sol-row">
-								<td class="identity sol-identity">
-									<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-									<div class="identity-line" tabindex="0">
+								<td
+									class="identity sol-identity"
+									title={`${identity.left.map((term) => `${term}^k`).join(' + ')} = ${identity.right
+										.map((term) => `${term}^k`)
+										.join(' + ')}`}
+								>
+									<div
+										class="identity-line"
+										role="button"
+										tabindex="0"
+										onclick={toggleIdentity}
+										onkeydown={toggleIdentity}
+									>
 										{#each identity.left as term, i (i)}{i ? ' + ' : ''}{term}<sup><i>k</i></sup
 											>{/each}{#each identity.right as term, i (i)}{i ? ' + ' : ''}{#if !i}<span
 													class="sol-eq">=</span
