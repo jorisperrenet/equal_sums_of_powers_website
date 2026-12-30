@@ -213,22 +213,27 @@ body {
 }
 
 /* The identity column of a result table (see identityTerms in +page.svelte).
-   An identity stays on one line. A long one scrolls sideways within its own
-   cell, which is at most nearly as wide as a phone's screen, so that the other
-   columns stay where they are; a table too wide for the page scrolls sideways
-   as a whole. Nothing is measured: a script used to size the columns from
-   their contents, and laid a table of long identities out three times over
-   for it, which a phone took seconds to do. */
+   An identity stays on one line, and one too long for its cell, which is at
+   most nearly as wide as a phone's screen, is cut off with an ellipsis; a tap
+   or a click on it (or the Tab key) shows it in full, over as many lines as
+   it takes. So the other columns stay where they are, and a table too wide
+   for the page scrolls sideways as a whole. Nothing is measured and no cell
+   scrolls on its own: a hundred cells that each scrolled sideways, sized by a
+   script from their contents, took a phone seconds to set up. */
 .identity {
 	padding-left: 0.5rem;
 	line-height: 1.75;
 }
 .identity-line {
 	max-width: min(calc(94vw - 3.5rem), 38rem);
-	overflow-x: auto;
-	overflow-y: hidden;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
-	scrollbar-width: thin;
+}
+.identity-line:focus {
+	white-space: normal;
+	outline: 1px dotted #888;
+	outline-offset: 2px;
 }
 
 /* The Multigrade page draws its grid of numbers of terms as a category matrix.

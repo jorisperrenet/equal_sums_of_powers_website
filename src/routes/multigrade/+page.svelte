@@ -446,13 +446,12 @@
 							})}
 							<tr class="sol-row">
 								<td class="identity sol-identity">
-									<div class="identity-line">
-										{#each identity.left as term, i (i)}<span class="term"
-												>{#if i}<span class="px-1">+</span>{/if}{term}<sup><i>k</i></sup></span
-											>{/each}{#each identity.right as term, i (i)}<span class="term"
-												>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
-													>{/if}{term}<sup><i>k</i></sup></span
-											>{/each}
+									<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+									<div class="identity-line" tabindex="0">
+										{#each identity.left as term, i (i)}{i ? ' + ' : ''}{term}<sup><i>k</i></sup
+											>{/each}{#each identity.right as term, i (i)}{i ? ' + ' : ''}{#if !i}<span
+													class="sol-eq">=</span
+												>{/if}{term}<sup><i>k</i></sup>{/each}
 									</div>
 								</td>
 								<td class="sol-cell">

@@ -569,21 +569,26 @@
 	{/if}
 {/snippet}
 
-<!-- An identity as a run of terms, on one line (see .identity in layout.css). -->
+<!-- An identity as a run of terms: text, with an element only for each
+     exponent and for the equals sign (see .identity in layout.css). A page
+     holds some three thousand terms, and every element more around one is
+     three thousand more for a phone to build and place. -->
 {#snippet identityTerms(
 	identity: ReturnType<typeof normalizeIdentity>,
 	exponent: number,
 	format: 'equality' | 'near_miss' | 'target' | undefined
 )}
-	{#each identity.left as term, i (i)}<span class="term"
-			>{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
-				>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup>{exponent}</sup></span
-		>{/each}{#each identity.right as term, i (i)}<span class="term"
-			>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
-				>{/if}{term}{#if format !== 'target'}<sup>{exponent}</sup>{/if}</span
-		>{/each}{#if format === 'near_miss'}<span class="term"
-			><span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1</span
-		>{/if}
+	{#each identity.left as term, i (i)}{i
+			? isNegative(term)
+				? ' − '
+				: ' + '
+			: isNegative(term)
+				? '−'
+				: ''}{absoluteTerm(term)}<sup>{exponent}</sup>{/each}{#each identity.right as term, i (i)}{i
+			? ' + '
+			: ''}{#if !i}<span class="sol-eq">=</span>{/if}{term}{#if format !== 'target'}<sup
+				>{exponent}</sup
+			>{/if}{/each}{#if format === 'near_miss'}{Number(identity.residual) < 0 ? ' − ' : ' + '}1{/if}
 {/snippet}
 
 <!-- The tools column of a result row: every reference as its number, tools
@@ -1072,7 +1077,8 @@
 										class="identity border-r border-[#ddd] py-2 pr-2 font-serif text-base"
 										title={plainIdentity(result.left_terms, result.right_terms, result)}
 									>
-										<div class="identity-line">
+										<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+										<div class="identity-line" tabindex="0">
 											{@render identityTerms(identity, result.exponent, result.format)}
 										</div>
 										<span class="sr-only select-none"
@@ -1399,7 +1405,8 @@
 												selectedCategory!
 											)}
 										>
-											<div class="identity-line">
+											<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+											<div class="identity-line" tabindex="0">
 												{@render identityTerms(
 													identity,
 													selectedCategory!.exponent,
