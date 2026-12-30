@@ -303,6 +303,177 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const reversed = requestedOrder === 'reverse';
 	// The elliptic-curve families of (4, 1, 4), one row per k, read through the
 	// partial index of migration 0030 so they never touch the rest of the category.
+	// What the page reads does not wait for one another: each piece is asked for
+	// as soon as its key is known and awaited where it is used. A page that is
+	// in no cache yet (the first visit after a deploy, or in a data center that
+	// has not served it) then takes a few round trips, not one per piece.
+	const early = <T>(reading: Promise<T>): Promise<T> => {
+		// A redirect or an error below may leave a reading unawaited.
+		reading.catch(() => undefined);
+		return reading;
+	};
+	const researchCached = createQueryCache(platform, url.origin, 'research');
+	// The rows the steps between families start from, for all powers at once and
+	// shared by every category page (src/lib/server/parameterizations.ts). Read
+	// only when a result that needs them is missing from the cache, and then once.
+	let steps: ReturnType<typeof loadStepRows> | undefined;
+	const stepRows = () =>
+		(steps ??= researchCached('parameterization-steps', () => loadStepRows(db)));
+	const readAlso = (key: string, condition: string, bindings: string[]) =>
+		cached(`also/${selectedCategory}${key}`, async () => {
+			const result = await db
+				.prepare(
+					`SELECT also_exponents AS tokens, COUNT(*) AS solution_count
+					 FROM submissions
+					 WHERE category_id = ? ${condition} AND also_exponents IS NOT NULL
+					 GROUP BY also_exponents`
+				)
+				.bind(selectedCategory, ...bindings)
+				.all<{ tokens: string; solution_count: number }>();
+			return result.results.map(({ tokens, solution_count }) => ({
+				tokens: tokens.split(',').filter(Boolean),
+				solution_count
+			}));
+		});
+	const hasAlso = selectedCategoryRow?.format === 'equality' && !showRecent;
+	// Without ?k the counts are those of the whole category.
+	const alsoOfCategory =
+		hasAlso && url.searchParams.get('k') === null ? early(readAlso('', '', [])) : null;
+	const targetCoverageReading = early(
+		selectedCategoryRow?.format === 'target'
+			? cached(`coverage/${selectedCategory}`, () =>
+					db
+						.prepare(
+							`SELECT n, solution_count FROM target_coverage
+						 WHERE category_id = ? ORDER BY n ASC`
+						)
+						.bind(selectedCategory)
+						.all<TargetCoverageRow>()
+				)
+			: Promise.resolve({ results: [] as TargetCoverageRow[] })
+	);
+	const claimsReading = showRecent
+		? null
+		: early(
+				cached(`search-claims/${selectedCategory}`, () => loadCategoryClaims(db, selectedCategory))
+			);
+	// Only the references page shows citation counts; here the list feeds the
+	// reference numbering and the datalist, so the counting subqueries are skipped.
+	// The list is the same for every power and changes only with the references,
+	// so it is kept under their own version (migration 0092), not this power's.
+	const referencesReading = early(
+		createQueryCache(
+			platform,
+			url.origin,
+			'references'
+		)('references', () =>
+			db.prepare(`SELECT id, title, url FROM resources ORDER BY id ASC`).all<ResourceRow>()
+		)
+	);
+	// One entry per power for the bar of powers. Its tab leads to the address of
+	// the power, which goes on to that power's category with the most results.
+	const powersReading = early(cached('powers', () => loadPowers(db)));
+	// Research notes and open problems tagged with this category: they change
+	// with the research pages.
+	const researchPostsReading = early(
+		showRecent
+			? Promise.resolve([] as Awaited<ReturnType<typeof loadPostsForCategory>>)
+			: researchCached(`category-posts/${selectedCategory}`, () =>
+					loadPostsForCategory(db, selectedCategory)
+				)
+	);
+	// The infinite families known for this category (migration 0089), and for
+	// the grid which numbers of terms of this power have one.
+	const parameterizationsReading = early(
+		!showRecent && selectedCategoryRow?.format === 'equality'
+			? researchCached(`parameterizations/${selectedCategory}`, () =>
+					familiesForCategory(db, platform?.ctx, selectedCategoryRow)
+				)
+			: Promise.resolve([] as Family[])
+	);
+	// Both change with the research pages, like the posts of the category above.
+	const gridGradesReading = early(
+		!showRecent && power
+			? researchCached(`parameterization-grades/${power}`, async () =>
+					gradesWithDerivedForPower(db, power, await stepRows())
+				)
+			: Promise.resolve({} as Record<string, string>)
+	);
+	// The numbers of terms with a family that gives solutions of this power:
+	// cells of the grid even without a category.
+	const familyShapesReading = early(
+		!showRecent && power
+			? researchCached(`parameterization-own-shapes/${power}`, async () =>
+					ownShapesForPower((await stepRows()).shapes, power)
+				)
+			: Promise.resolve({} as Record<string, string>)
+	);
+	// Solutions of this power stored on the Multigrade page, per numbers of
+	// terms: they hold for lower powers too, and are solutions of this power
+	// all the same. A cell without a category shows how many there are, so
+	// that it does not look as if nothing were known there. From the counts
+	// the Multigrade page keeps (a few rows), under that page's version.
+	const multigradeCountsReading = early(
+		!showRecent && power
+			? createQueryCache(
+					platform,
+					url.origin,
+					'multigrade'
+				)(`multigrade-counts/${power}`, async () => {
+					const rows = await db
+						.prepare(
+							`SELECT left_count AS a, right_count AS b, SUM(count) AS n
+							 FROM multigrade_groups WHERE exponent = ? GROUP BY left_count, right_count`
+						)
+						.bind(power)
+						.all<{ a: number; b: number; n: number }>()
+						.then(
+							(found) => found.results,
+							() => []
+						);
+					return Object.fromEntries(rows.map((row) => [`${row.a},${row.b}`, row.n]));
+				})
+			: Promise.resolve({} as Record<string, number>)
+	);
+	// A family that follows from a recorded one, shown when the category has
+	// none of its own.
+	const derivedFamilyReading = early(
+		!showRecent && selectedCategoryRow?.format === 'equality'
+			? researchCached(`parameterization-derived/${selectedCategory}`, async () =>
+					derivedFamilyForCategory(db, selectedCategoryRow, await stepRows())
+				)
+			: Promise.resolve(null)
+	);
+	const viewedShapeReading = early(
+		(async (): Promise<ViewedShape | null> => {
+			const asked = /^(\d{1,2}),(\d{1,2})$/.exec(url.searchParams.get('shape') ?? '');
+			if (!asked || showRecent || !power) return null;
+			const [left, right] = [Number(asked[1]), Number(asked[2])].sort((a, b) => a - b);
+			if (left < 1 || right > 60) return null;
+			if (
+				categories.some(
+					(category) =>
+						category.format === 'equality' &&
+						category.exponent === power &&
+						category.left_count === left &&
+						category.right_count === right
+				)
+			)
+				return null;
+			const shape = { exponent: power, left_count: left, right_count: right };
+			const families = await researchCached(`parameterizations/${power}-${left}-${right}`, () =>
+				familiesForCategory(db, platform?.ctx, shape)
+			);
+			if (!families.length) return null;
+			return {
+				left,
+				right,
+				label: katex.renderToString(categoryLabelTex(shape)),
+				equation: katex.renderToString(categoryEquationTex(shape)),
+				families
+			};
+		})()
+	);
 	const families =
 		selectedCategory === ELLIPTIC_FAMILY_CATEGORY && !showRecent
 			? await cached(`families/${selectedCategory}`, async () => {
@@ -337,24 +508,11 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// The lower exponents for which identities of this category also hold
 	// (src/lib/multigrade.ts), with the number of identities for each. They are
 	// counted within the family when one is selected.
-	const alsoGroups =
-		selectedCategoryRow?.format === 'equality' && !showRecent
-			? await cached(`also/${selectedCategory}${familyKey}`, async () => {
-					const result = await db
-						.prepare(
-							`SELECT also_exponents AS tokens, COUNT(*) AS solution_count
-							 FROM submissions
-							 WHERE category_id = ? ${familyCondition} AND also_exponents IS NOT NULL
-							 GROUP BY also_exponents`
-						)
-						.bind(selectedCategory, ...familyBindings)
-						.all<{ tokens: string; solution_count: number }>();
-					return result.results.map(({ tokens, solution_count }) => ({
-						tokens: tokens.split(',').filter(Boolean),
-						solution_count
-					}));
-				})
-			: [];
+	const alsoGroups = hasAlso
+		? await (familyFilter === null && alsoOfCategory
+				? alsoOfCategory
+				: readAlso(familyKey, familyCondition, familyBindings))
+		: [];
 	const alsoCounts = new Map<string, number>();
 	for (const group of alsoGroups) {
 		for (const token of group.tokens) {
@@ -468,18 +626,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const filterCondition = `${familyCondition} ${alsoFilter.map(() => 'AND also_exponents LIKE ?').join(' ')}`;
 	const filterBindings = [...familyBindings, ...alsoFilter.map((token) => `%,${token},%`)];
 	const filterKey = `${familyKey}${alsoFilter.length ? `/also=${alsoFilter.join(',')}` : ''}`;
-	const targetCoverage =
-		selectedCategoryRow?.format === 'target'
-			? await cached(`coverage/${selectedCategory}`, () =>
-					db
-						.prepare(
-							`SELECT n, solution_count FROM target_coverage
-						 WHERE category_id = ? ORDER BY n ASC`
-						)
-						.bind(selectedCategory)
-						.all<TargetCoverageRow>()
-				)
-			: { results: [] as TargetCoverageRow[] };
+	const targetCoverage = await targetCoverageReading;
 	// On an integer-target table in its own order, the place of any row follows
 	// from the numbers of solutions per N, which the coverage table already
 	// holds: the rows before a page are whole runs of smaller N plus part of
@@ -647,11 +794,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		? null
 		: await (async () => {
 				// Only this category's claims; a claim raises its power's version.
-				const own = (
-					await cached(`search-claims/${selectedCategory}`, () =>
-						loadCategoryClaims(db, selectedCategory)
-					)
-				).results;
+				const own = (await claimsReading!).results;
 				if (!own.length) return null;
 				const best = own
 					.filter(
@@ -665,20 +808,8 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					best: best ? { upper: best.upper_radius, username: best.username } : null
 				};
 			})();
-	// Only the references page shows citation counts; here the list feeds the
-	// reference numbering and the datalist, so the counting subqueries are skipped.
-	// The list is the same for every power and changes only with the references,
-	// so it is kept under their own version (migration 0092), not this power's.
-	const references = await createQueryCache(
-		platform,
-		url.origin,
-		'references'
-	)('references', () =>
-		db.prepare(`SELECT id, title, url FROM resources ORDER BY id ASC`).all<ResourceRow>()
-	);
-	// One entry per power for the bar of powers. Its tab leads to the address of
-	// the power, which goes on to that power's category with the most results.
-	const powers = await cached('powers', () => loadPowers(db));
+	const references = await referencesReading;
+	const powers = await powersReading;
 	const total = powers.reduce((sum, group) => sum + group.total, 0);
 	const recentCategoryIds = new Set(recentResults.results.map((result) => result.category_id));
 	const heading = selectedCategoryRow ? categoryHeading(selectedCategoryRow) : '';
@@ -718,12 +849,6 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 					}, each on an elliptic curve with infinitely many solutions.`
 			: `Explore ${total} machine-verified equal sums of like powers, near misses, and integer-target solutions with complete equations, methods, and documented search bounds.`;
 
-	// The rows the steps between families start from, for all powers at once and
-	// shared by every category page (src/lib/server/parameterizations.ts). Read
-	// only when one of the two results below is missing from the cache.
-	const researchCached = createQueryCache(platform, url.origin, 'research');
-	const stepRows = () => researchCached('parameterization-steps', () => loadStepRows(db));
-
 	return {
 		// Only the categories of the power being read travel to the page: the site
 		// has close to two thousand, and the selector shows one power at a time.
@@ -733,113 +858,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		powers,
 		submissions: submissions.results,
 		coverage,
-		// Research notes and open problems tagged with this category. Read live:
-		// posts change without bumping the site version that keys the cache.
-		// The posts tagged with the category change with the research pages.
-		researchPosts: showRecent
-			? []
-			: await createQueryCache(
-					platform,
-					url.origin,
-					'research'
-				)(`category-posts/${selectedCategory}`, () => loadPostsForCategory(db, selectedCategory)),
-		// The infinite families known for this category (migration 0089), and for
-		// the grid which numbers of terms of this power have one.
-		parameterizations:
-			!showRecent && selectedCategoryRow?.format === 'equality'
-				? await createQueryCache(
-						platform,
-						url.origin,
-						'research'
-					)(`parameterizations/${selectedCategory}`, () =>
-						familiesForCategory(db, platform?.ctx, selectedCategoryRow)
-					)
-				: ([] as Family[]),
-		// Both change with the research pages, like the posts of the category above.
-		gridGrades:
-			!showRecent && power
-				? await createQueryCache(
-						platform,
-						url.origin,
-						'research'
-					)(`parameterization-grades/${power}`, async () =>
-						gradesWithDerivedForPower(db, power, await stepRows())
-					)
-				: ({} as Record<string, string>),
-		// The numbers of terms with a family that gives solutions of this power:
-		// cells of the grid even without a category.
-		familyShapes:
-			!showRecent && power
-				? await researchCached(`parameterization-own-shapes/${power}`, async () =>
-						ownShapesForPower((await stepRows()).shapes, power)
-					)
-				: ({} as Record<string, string>),
-		// Solutions of this power stored on the Multigrade page, per numbers of
-		// terms: they hold for lower powers too, and are solutions of this power
-		// all the same. A cell without a category shows how many there are, so
-		// that it does not look as if nothing were known there. From the counts
-		// the Multigrade page keeps (a few rows), under that page's version.
-		multigradeCounts:
-			!showRecent && power
-				? await createQueryCache(
-						platform,
-						url.origin,
-						'multigrade'
-					)(`multigrade-counts/${power}`, async () => {
-						const rows = await db
-							.prepare(
-								`SELECT left_count AS a, right_count AS b, SUM(count) AS n
-								 FROM multigrade_groups WHERE exponent = ? GROUP BY left_count, right_count`
-							)
-							.bind(power)
-							.all<{ a: number; b: number; n: number }>()
-							.then(
-								(found) => found.results,
-								() => []
-							);
-						return Object.fromEntries(rows.map((row) => [`${row.a},${row.b}`, row.n]));
-					})
-				: ({} as Record<string, number>),
-		viewedShape: await (async (): Promise<ViewedShape | null> => {
-			const asked = /^(\d{1,2}),(\d{1,2})$/.exec(url.searchParams.get('shape') ?? '');
-			if (!asked || showRecent || !power) return null;
-			const [left, right] = [Number(asked[1]), Number(asked[2])].sort((a, b) => a - b);
-			if (left < 1 || right > 60) return null;
-			if (
-				categories.some(
-					(category) =>
-						category.format === 'equality' &&
-						category.exponent === power &&
-						category.left_count === left &&
-						category.right_count === right
-				)
-			)
-				return null;
-			const shape = { exponent: power, left_count: left, right_count: right };
-			const families = await researchCached(`parameterizations/${power}-${left}-${right}`, () =>
-				familiesForCategory(db, platform?.ctx, shape)
-			);
-			if (!families.length) return null;
-			return {
-				left,
-				right,
-				label: katex.renderToString(categoryLabelTex(shape)),
-				equation: katex.renderToString(categoryEquationTex(shape)),
-				families
-			};
-		})(),
-		// A family that follows from a recorded one, shown when the category has
-		// none of its own.
-		derivedFamily:
-			!showRecent && selectedCategoryRow?.format === 'equality'
-				? await createQueryCache(
-						platform,
-						url.origin,
-						'research'
-					)(`parameterization-derived/${selectedCategory}`, async () =>
-						derivedFamilyForCategory(db, selectedCategoryRow, await stepRows())
-					)
-				: null,
+		researchPosts: await researchPostsReading,
+		parameterizations: await parameterizationsReading,
+		gridGrades: await gridGradesReading,
+		familyShapes: await familyShapesReading,
+		multigradeCounts: await multigradeCountsReading,
+		viewedShape: await viewedShapeReading,
+		derivedFamily: await derivedFamilyReading,
 		recentResults: recentResults.results,
 		references: references.results,
 		targetCoverage: targetCoverage.results,

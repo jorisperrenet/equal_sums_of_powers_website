@@ -388,6 +388,41 @@
 		return isNegative(value) ? String(value).slice(1) : String(value);
 	}
 
+	// An identity as a run of terms, as HTML. Each term, with the sign or the
+	// equals sign before it, stays in one piece, and the run may break between
+	// terms: a long identity then takes several lines in its column instead of
+	// pushing the other columns out of sight (see .identity in layout.css).
+	// It is written as one string per row: a page of a hundred identities of
+	// thirty terms is then a hundred pieces for the browser to place, where a
+	// template would have it build and track some twelve thousand elements one
+	// by one, which a phone took a second over. Terms are integers; anything
+	// else in one is dropped.
+	const digits = (value: string | number) => String(value).replace(/[^0-9]/g, '');
+	function identityHtml(
+		identity: ReturnType<typeof normalizeIdentity>,
+		exponent: number,
+		format: 'equality' | 'near_miss' | 'target' | undefined
+	) {
+		const power = `<sup>${Number(exponent)}</sup>`;
+		let html = '';
+		identity.left.forEach((term, index) => {
+			const sign = index
+				? `<span class="px-1">${isNegative(term) ? '−' : '+'}</span>`
+				: isNegative(term)
+					? '−'
+					: '';
+			html += `<span class="term">${sign}${digits(term)}${power}</span><wbr>`;
+		});
+		identity.right.forEach((term, index) => {
+			const sign = index ? '<span class="px-1">+</span>' : '<span class="sol-eq">=</span>';
+			html += `<span class="term">${sign}${String(term).replace(/[^0-9-]/g, '')}${format === 'target' ? '' : power}</span><wbr>`;
+		});
+		if (format === 'near_miss') {
+			html += `<span class="term"><span class="px-1">${Number(identity.residual) < 0 ? '−' : '+'}</span>1</span>`;
+		}
+		return html;
+	}
+
 	function poweredTerms(terms: Array<string | number>, exponent: number) {
 		return terms
 			.map((term, index) => {
@@ -550,26 +585,6 @@
 			{categoryCondition(data.selectedCategory)?.about}
 		</p>
 	{/if}
-{/snippet}
-
-<!-- An identity as a run of terms. Each term, with the sign or the equals sign
-     before it, stays in one piece, and the run may break between terms: a long
-     identity then takes several lines in its column instead of pushing the
-     other columns out of sight (see .identity in layout.css). -->
-{#snippet identityTerms(
-	identity: ReturnType<typeof normalizeIdentity>,
-	exponent: number,
-	format: 'equality' | 'near_miss' | 'target' | undefined
-)}
-	{#each identity.left as term, i (i)}<span class="term"
-			>{#if i}<span class="px-1">{isNegative(term) ? '−' : '+'}</span
-				>{:else if isNegative(term)}−{/if}{absoluteTerm(term)}<sup>{exponent}</sup></span
-		><wbr />{/each}{#each identity.right as term, i (i)}<span class="term"
-			>{#if i}<span class="px-1">+</span>{:else}<span class="sol-eq">=</span
-				>{/if}{term}{#if format !== 'target'}<sup>{exponent}</sup>{/if}</span
-		><wbr />{/each}{#if format === 'near_miss'}<span class="term"
-			><span class="px-1">{Number(identity.residual) < 0 ? '−' : '+'}</span>1</span
-		>{/if}
 {/snippet}
 
 <!-- The tools column of a result row: every reference as its number, tools
@@ -1059,7 +1074,7 @@
 										title={plainIdentity(result.left_terms, result.right_terms, result)}
 									>
 										<div class="identity-line">
-											{@render identityTerms(identity, result.exponent, result.format)}
+											{@html identityHtml(identity, result.exponent, result.format)}
 										</div>
 										<span class="sr-only select-none"
 											>({searchableIdentity(result.left_terms, result.right_terms, result)})</span
@@ -1386,7 +1401,7 @@
 											)}
 										>
 											<div class="identity-line">
-												{@render identityTerms(
+												{@html identityHtml(
 													identity,
 													selectedCategory!.exponent,
 													selectedCategory!.format

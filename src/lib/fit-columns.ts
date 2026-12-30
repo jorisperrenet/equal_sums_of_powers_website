@@ -40,6 +40,8 @@ export function fitColumns(table: HTMLTableElement) {
 	const box = table.parentElement;
 	if (!box) return;
 	let frame = 0;
+	// The width of the box the columns were last sized for.
+	let fitted = -1;
 
 	function clear(headers: HTMLTableCellElement[]) {
 		table.style.width = '';
@@ -56,6 +58,7 @@ export function fitColumns(table: HTMLTableElement) {
 		const headers = [...(table.tHead?.rows[0]?.cells ?? [])];
 		clear(headers);
 		const room = box!.clientWidth;
+		fitted = room;
 		if (!headers.length) return;
 		const narrow = room < NARROW;
 		table.classList.toggle('identity-scrolls', narrow);
@@ -151,7 +154,13 @@ export function fitColumns(table: HTMLTableElement) {
 		frame = requestAnimationFrame(fit);
 	};
 	fit();
-	const resized = new ResizeObserver(schedule);
+	// Only a new width calls for new columns. The observer also reports once
+	// when it starts and again when the fit itself changes the table, and each
+	// fit lays the whole table out three times: on a phone that was most of the
+	// wait after opening a category.
+	const resized = new ResizeObserver(() => {
+		if (box.clientWidth !== fitted) schedule();
+	});
 	resized.observe(box);
 	// The rows change when another page of the table is opened.
 	const changed = new MutationObserver(schedule);
