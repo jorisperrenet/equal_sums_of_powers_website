@@ -264,6 +264,11 @@ body {
 .category-matrix td.beyond a {
 	color: #555;
 }
+/* A shape that lists solutions stored under the limits before 31 December
+   2026 but takes no new ones. */
+.category-matrix td.closed {
+	background: repeating-linear-gradient(135deg, #f1f1f1 0 3px, #fff 3px 6px);
+}
 
 /* Parameterizations (src/lib/components/Parameterizations.svelte). The grade of
    a family is a small label; the two grades differ in frame as well as in

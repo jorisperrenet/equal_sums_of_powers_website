@@ -76,6 +76,7 @@
 		b: number;
 		count: number;
 		within: boolean;
+		closed: boolean;
 		sets: string[];
 	} | null>(null);
 	// KaTeX, loaded after the page is shown, for the equation of a hovered cell.
@@ -125,7 +126,9 @@
 					: 'Takes no solutions; parameterizations only') +
 				(hovered.within || !hovered.count
 					? ''
-					: `. Listed because ${hovered.count === 1 ? 'it also holds' : 'they also hold'} for further powers, which allow this many terms.`)
+					: hovered.closed
+						? '. Closed: no new solutions are taken for these numbers of terms; these were found before the limits changed on 31 December 2026.'
+						: `. Listed because ${hovered.count === 1 ? 'it also holds' : 'they also hold'} for further powers, which allow this many terms.`)
 		};
 	});
 
@@ -319,7 +322,7 @@
 													{:else if cell.count}
 														{@const current = data.shape?.[0] === row.a && data.shape?.[1] === b}
 														<td
-															class={['has', !cell.within && 'beyond']}
+															class={['has', !cell.within && 'beyond', cell.closed && 'closed']}
 															onmouseenter={() => (hovered = { a: row.a, ...cell })}
 														>
 															<a
@@ -398,6 +401,10 @@
 				{data.total === 1 ? 'solution holds' : 'solutions hold'} for {data.picked.length === 1
 					? 'this power and at least one more'
 					: 'all of these powers'}.
+				{#if selectedCell?.closed}
+					These numbers of terms are closed: they take no new solutions, and the ones listed were
+					found before the limits changed on 31 December 2026.
+				{/if}
 				{#each data.shape ? capsOfSelection(data.picked, data.shape[0], data.shape[1]) : [] as capped (capped.exponents)}
 					A parametric family gives infinitely many solutions for k = {capped.exponents
 						.replace(/(\d+)s/g, '±$1')

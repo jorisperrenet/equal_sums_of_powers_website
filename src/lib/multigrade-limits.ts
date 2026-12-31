@@ -1,29 +1,45 @@
 // Which numbers of terms a multigrade may have.
 //
-// THE RULE IS NOT FINAL. It lives here alone so that it can change without
-// touching the database or the pages.
+// It lives here alone so that it can change without touching the database or
+// the pages.
 //
-// A multigrade holds for several powers; its largest power sets the grid.
-//   * k = 1 does not count as a power. A solution that holds for one power, with
-//     or without k = 1, gets the shapes the site has as categories of that power.
-//   * Each further power j besides k = 1 allows j more terms on the longer side:
-//     k = 2, 6 allows two more than k = 6, k = 4, 6 four more and k = 2, 4, 6 six
-//     more. A higher power is the harder condition, so it buys more terms.
-//     Fewer terms than the smallest category of the row are always allowed,
-//     down to a against a.
-//   * The same holds for any number of powers, so the limit grows steadily:
-//     k = 1, 2, 3, 4, 5 allows 2 + 3 + 4 = 9 more terms than k = 5. No side has
-//     more than MAX_TERMS terms.
-
+// A multigrade holds for several powers; its largest power k sets the grid.
+//   * A solution that holds for one power, with or without k = 1, gets the
+//     shapes the site has as categories of that power.
+//   * With further powers, a against b terms (a <= b) are allowed when
+//       a + b <= B + round(0.7 * B * 0.6^(a - 1)) + extra,
+//     and every category shape of k stays allowed. B is the balanced total of
+//     the categories of k (balancedTotal below: 36 for k = 19), and the middle
+//     term is a bonus for lopsided shapes that falls off as the categories' own
+//     edge does (25, 15, 9, 5, 3, 2, 1 terms for k = 19). So the edge is one
+//     curve per power, with no stairs, and fewer terms are always allowed, down
+//     to a against a.
+//   * extra counts the powers besides k and k = 1, from the largest down, each
+//     at 0.6 of the one before, and takes 0.7 of the sum, rounded up: k = 3, 19
+//     gives 3, k = 1, 3, 5, ..., 17 gives 0.7 * (15 + 0.6 * 13 + 0.36 * 11 + ...),
+//     22 terms. A search finds a long chain of powers far more cheaply than one
+//     term per unit of power, helped by congruences such as i^19 = i^3 modulo
+//     2, 3, 5 and 17, so each further power counts less.
+//   * No side has more than MAX_TERMS terms.
+//
+// The rule replaced, on 31 December 2026, one that followed the categories row
+// by row and added every further power j in full. The solutions stored under it
+// that it no longer takes stay listed; the Multigrade page marks their shapes
+// closed.
+//
 //   * Some systems of powers have so many solutions in their largest shapes that
 //     listing them says nothing: a search to a modest bound finds thousands.
 //     Those shapes are refused (TOO_PLENTIFUL below), with or without k = 1.
 
 export const MAX_TERMS = 60;
-// The multigrade table takes solutions from this largest power on.
-export const MIN_TABLE_POWER = 5;
-// Below it, a largest power is taken only when it is listed here, with the
-// shapes allowed: for each number of terms a, the fewest and the most terms b.
+// The weight of the further powers, the factor between one and the next, and
+// the bonus for lopsided shapes, as a share of B and the factor per row.
+export const EXTRA_WEIGHT = 0.7;
+export const EXTRA_DECAY = 0.6;
+export const LOPSIDED_SHARE = 0.7;
+export const LOPSIDED_DECAY = 0.6;
+// Third powers take only the shapes listed here: for each number of terms a,
+// the fewest and the most terms b.
 //
 // Third powers: 2 against 3 or 4 terms. One term against any number is
 // impossible when the squares and the cubes both agree (the cubes of smaller
@@ -42,9 +58,12 @@ export const SMALL_POWER_TERMS: Record<number, Record<number, [number, number]>>
 // December 2026 found 38,000 solutions in them: 13,872 for k = 1, 3, 5 with 4
 // against 4 terms alone, and 14,233 for k = 2, 4, 6 with 6 against 6. For
 // k = 2, 4, 6 with 4 against 4 and 5 against 5 terms it found 3,858 more, most
-// of them members of one family (Chernick's). The solutions stored in a
-// refused shape before stay listed.
+// of them members of one family (Chernick's). For k = 2, 4 with 3 against 3
+// terms an exhaustive search of 31 December 2026 found 26 up to 30: any two
+// triples a, b, a + b with the same a^2 + ab + b^2 give one, so they grow without
+// end. The solutions stored in a refused shape before stay listed.
 const TOO_PLENTIFUL: Record<string, (a: number, b: number) => boolean> = {
+	'2,4': (a, b) => a === 3 && b === 3,
 	'2,6': (a, b) => a + b === 8 || a + b === 9,
 	'3,5': (a, b) => (a === 4 && b === 4) || a + b === 9,
 	'2,4,6': (a, b) => (a === b && (a === 4 || a === 5)) || (a + b >= 11 && a + b <= 13)
@@ -117,42 +136,64 @@ export function categoryEdges(
 	return edges;
 }
 
-// For a terms under this largest power: the fewest terms b, the most terms b a
-// category has, and whether a lies beyond the categories' last row. Beyond it
-// the edge goes on one step per row, and b starts at a.
-function edgeOf(edges: CategoryEdges, top: number, a: number) {
-	const rows = edges[top];
-	if (!rows) return null;
-	const last = Math.max(...Object.keys(rows).map(Number));
-	if (a <= last && rows[a]) return { from: rows[a][0], to: rows[a][1], beyond: false };
-	return { from: a, to: rows[last][1] - (a - last), beyond: true };
+// Whether a against b terms is a category shape of this largest power.
+function categoryShape(edges: CategoryEdges, top: number, a: number, b: number) {
+	const row = edges[top]?.[a];
+	return !!row && b >= row[0] && b <= row[1];
 }
 
-// The terms the powers below the largest allow beyond the categories' edge.
+// The balanced total of the categories of a power: the median of a + (most b)
+// over their rows from a = 3 on (the lower median), or the total of the last
+// row when there is none so far down.
+export function balancedTotal(edges: CategoryEdges, top: number) {
+	const rows = edges[top];
+	if (!rows) return null;
+	const totals = Object.entries(rows)
+		.filter(([a]) => Number(a) >= 3)
+		.map(([a, [, to]]) => Number(a) + to)
+		.sort((left, right) => left - right);
+	if (totals.length) return totals[Math.floor((totals.length - 1) / 2)];
+	const last = Math.max(...Object.keys(rows).map(Number));
+	return last + rows[last][1];
+}
+
+// The terms the powers below the largest allow beyond the curve of one power:
+// from the largest down, each at EXTRA_DECAY of the one before, EXTRA_WEIGHT of
+// the sum, rounded up. k = 1 counts nothing.
 export function extraTerms(powers: number[]) {
 	const top = Math.max(...powers);
-	return powers.filter((power) => power > 1 && power < top).reduce((sum, power) => sum + power, 0);
+	const weighted = [...new Set(powers)]
+		.filter((power) => power > 1 && power < top)
+		.sort((left, right) => right - left)
+		.reduce((sum, power, index) => sum + power * EXTRA_DECAY ** index, 0);
+	return weighted ? Math.ceil(EXTRA_WEIGHT * weighted - 1e-9) : 0;
+}
+
+// The most terms in all, a + b, for a terms on the shorter side.
+export function termLimit(edges: CategoryEdges, powers: number[], a: number) {
+	const total = balancedTotal(edges, Math.max(...powers));
+	if (total === null) return 0;
+	return (
+		total + Math.round(LOPSIDED_SHARE * total * LOPSIDED_DECAY ** (a - 1)) + extraTerms(powers)
+	);
 }
 
 // Whether a solution that holds for these powers may have a against b terms
-// (a ≤ b).
+// (a <= b).
 export function shapeAllowed(edges: CategoryEdges, powers: number[], a: number, b: number) {
 	if (a < 1 || b < a || b > MAX_TERMS) return false;
 	if (tooPlentiful(powers, a, b)) return false;
-	const small = SMALL_POWER_TERMS[Math.max(...powers)];
+	const top = Math.max(...powers);
+	const small = SMALL_POWER_TERMS[top];
 	if (small) return a in small && b >= small[a][0] && b <= small[a][1];
-	const edge = edgeOf(edges, Math.max(...powers), a);
-	if (!edge) return false;
-	const extra = extraTerms(powers);
-	if (edge.beyond && !extra) return false;
-	// A solution for several powers may have fewer terms than the smallest
-	// category of its row: it is the harder find.
-	return (extra > 0 || b >= edge.from) && b - edge.to <= extra;
+	if (categoryShape(edges, top, a, b)) return true;
+	if (!extraTerms(powers)) return false;
+	return a + b <= termLimit(edges, powers, a);
 }
 
 // The shapes the picked powers allow, for the grid of the Multigrade page: for
-// each a, the first and last b. The largest power picked sets the fewest terms.
-// The refused shapes lie within these rows; shapeAllowed tells them apart.
+// each a, the first and last b. The refused shapes lie within these rows;
+// shapeAllowed tells them apart.
 export function gridRows(edges: CategoryEdges, picked: number[]): Map<number, [number, number]> {
 	const rows = new Map<number, [number, number]>();
 	const top = Math.max(...picked);
@@ -161,21 +202,25 @@ export function gridRows(edges: CategoryEdges, picked: number[]): Map<number, [n
 		for (const [a, range] of Object.entries(small)) rows.set(Number(a), range);
 		return rows;
 	}
-	const extra = extraTerms(picked);
-	for (let a = 1; a <= MAX_TERMS && edges[top]; a += 1) {
-		const edge = edgeOf(edges, top, a)!;
-		const to = Math.min(edge.to + extra, MAX_TERMS);
-		if (to >= edge.from && !(edge.beyond && !extra)) rows.set(a, [edge.from, to]);
+	if (!edges[top]) return rows;
+	const curve = extraTerms(picked) > 0;
+	for (let a = 1; a <= MAX_TERMS; a += 1) {
+		const category = edges[top][a];
+		let from = category?.[0] ?? Infinity;
+		let to = category?.[1] ?? -Infinity;
+		if (curve) {
+			from = Math.min(from, a);
+			to = Math.max(to, Math.min(termLimit(edges, picked, a) - a, MAX_TERMS));
+		}
+		if (to >= from) rows.set(a, [from, to]);
 	}
 	return rows;
 }
 
 // Whether the multigrade table takes a solution that holds for these powers
-// with a against b terms: a largest power it covers, at least two powers
-// besides k = 1, and an allowed shape.
+// with a against b terms: at least two powers besides k = 1, and an allowed
+// shape.
 export function tableAccepts(edges: CategoryEdges, powers: number[], a: number, b: number) {
-	const top = Math.max(...powers);
-	if (top < MIN_TABLE_POWER && !SMALL_POWER_TERMS[top]) return false;
 	if (powers.filter((power) => power > 1).length < 2) return false;
 	return shapeAllowed(edges, powers, a, b);
 }

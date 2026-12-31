@@ -5,7 +5,7 @@ import { contributorNames } from '$lib/server/contributors';
 import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
 import { parseAlso } from '$lib/multigrade';
-import { categoryEdges, gridRows, shapeAllowed } from '$lib/multigrade-limits';
+import { categoryEdges, gridRows, shapeAllowed, type CategoryEdges } from '$lib/multigrade-limits';
 import { indexableSelections, selectionKey } from '$lib/multigrade-selections';
 import {
 	allFamilies,
@@ -88,7 +88,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		counts: [] as { power: number; count: number }[],
 		grid: [] as {
 			a: number;
-			cells: { b: number; count: number; within: boolean; sets: string[] }[];
+			cells: { b: number; count: number; within: boolean; closed: boolean; sets: string[] }[];
 		}[],
 		// The typeset equation for the picked powers and the selected shape.
 		readout: '',
@@ -116,22 +116,22 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// picked power have: the grid needs no other power's categories.
 	const powers = await siteCached('powers', () => loadPowers(db));
 	const top = picked.length ? Math.max(...picked) : null;
-	const edges = categoryEdges(
-		top
-			? (
-					await categoriesCached(`equality-shapes/${top}`, () =>
-						db
-							.prepare(
-								`SELECT exponent, left_count, right_count FROM categories
-								 WHERE exponent = ? AND format = 'equality'
-								   AND id = exponent || '-' || left_count || '-' || right_count`
-							)
-							.bind(top)
-							.all<{ exponent: number; left_count: number; right_count: number }>()
-					)
-				).results
-			: []
-	);
+	const edgesFor = async (power: number) =>
+		categoryEdges(
+			(
+				await categoriesCached(`equality-shapes/${power}`, () =>
+					db
+						.prepare(
+							`SELECT exponent, left_count, right_count FROM categories
+							 WHERE exponent = ? AND format = 'equality'
+							   AND id = exponent || '-' || left_count || '-' || right_count`
+						)
+						.bind(power)
+						.all<{ exponent: number; left_count: number; right_count: number }>()
+				)
+			).results
+		);
+	const edges = top ? await edgesFor(top) : categoryEdges([]);
 
 	// Every multigrade, grouped: a few hundred groups instead of thousands of
 	// rows. The counts are kept in multigrade_groups.
@@ -185,20 +185,48 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// The grid of numbers of terms, once two powers are picked: the shapes the
 	// picked powers allow, and beyond them the shapes of solutions that hold for
 	// further powers as well (which allow more terms).
-	type Cell = { b: number; count: number; within: boolean; sets: string[] };
-	const perShape = new Map<string, { count: number; sets: Set<string> }>();
+	// A cell is closed when it lists solutions but none of their own systems
+	// takes that shape any more: they were stored under the limits before
+	// 31 December 2026, and stay.
+	type Cell = { b: number; count: number; within: boolean; closed: boolean; sets: string[] };
+	const perShape = new Map<string, { count: number; sets: Set<string>; groups: Group[] }>();
 	for (const group of matching) {
 		const key = `${group.a},${group.b}`;
-		const entry = perShape.get(key) ?? { count: 0, sets: new Set<string>() };
+		const entry = perShape.get(key) ?? { count: 0, sets: new Set<string>(), groups: [] };
 		entry.count += group.count;
 		entry.sets.add(group.written);
+		entry.groups.push(group);
 		perShape.set(key, entry);
+	}
+	const edgesOf = new Map<number, CategoryEdges>(top ? [[top, edges]] : []);
+	const closedShapes = new Set<string>();
+	if (picked.length >= 2) {
+		for (const [key, entry] of perShape) {
+			const [a, b] = key.split(',').map(Number);
+			if (shapeAllowed(edges, picked, a, b)) continue;
+			let open = false;
+			for (const group of entry.groups) {
+				if (!edgesOf.has(group.top)) edgesOf.set(group.top, await edgesFor(group.top));
+				const own = [...parseAlso(group.also).map((power) => power.exponent), group.top];
+				if (shapeAllowed(edgesOf.get(group.top)!, own, a, b)) {
+					open = true;
+					break;
+				}
+			}
+			if (!open) closedShapes.add(key);
+		}
 	}
 	const cellsOf = new Map<number, Map<number, Cell>>();
 	const put = (a: number, b: number, within: boolean) => {
 		const found = perShape.get(`${a},${b}`);
 		const row = cellsOf.get(a) ?? new Map<number, Cell>();
-		row.set(b, { b, count: found?.count ?? 0, within, sets: [...(found?.sets ?? [])].sort() });
+		row.set(b, {
+			b,
+			count: found?.count ?? 0,
+			within,
+			closed: !within && closedShapes.has(`${a},${b}`),
+			sets: [...(found?.sets ?? [])].sort()
+		});
 		cellsOf.set(a, row);
 	};
 	// Which numbers of terms have a family that holds for all the picked powers

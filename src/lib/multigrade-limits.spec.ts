@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	balancedTotal,
 	categoryEdges,
+	extraTerms,
 	gridRows,
 	shapeAllowed,
 	tableAccepts,
@@ -26,19 +28,29 @@ describe('shapeAllowed', () => {
 		expect(shapeAllowed(edges, [6], 2, 3)).toBe(false);
 	});
 
-	it('allows j more terms for each further power j besides k = 1', () => {
-		expect(shapeAllowed(edges, [3, 6], 3, 7)).toBe(true);
-		expect(shapeAllowed(edges, [1, 3, 6], 3, 7)).toBe(true);
-		expect(shapeAllowed(edges, [1, 3, 6], 3, 8)).toBe(false);
-		expect(shapeAllowed(edges, [4, 6], 3, 8)).toBe(true);
-		expect(shapeAllowed(edges, [3, 4, 6], 3, 11)).toBe(true);
-		expect(shapeAllowed(edges, [3, 4, 6], 3, 12)).toBe(false);
+	// The balanced total of these categories is 7 (3 against 4), so the bonus for
+	// lopsided shapes is round(4.9 * 0.6^(a - 1)): 5, 3, 2, 1, 1, then 0.
+	it('allows a + b up to the curve of the largest power plus the further powers', () => {
+		expect(balancedTotal(edges, 6)).toBe(7);
+		// k = 3, 6: 0.7 * 3 rounded up, 3 more terms.
+		expect(extraTerms([3, 6])).toBe(3);
+		expect(shapeAllowed(edges, [3, 6], 3, 9)).toBe(true);
+		expect(shapeAllowed(edges, [3, 6], 3, 10)).toBe(false);
+		expect(shapeAllowed(edges, [1, 3, 6], 1, 14)).toBe(true);
+		expect(shapeAllowed(edges, [1, 3, 6], 1, 15)).toBe(false);
+		expect(shapeAllowed(edges, [3, 6], 5, 6)).toBe(true);
+		expect(shapeAllowed(edges, [3, 6], 5, 7)).toBe(false);
 	});
 
-	it('goes on below the last row of categories from two powers on', () => {
-		expect(shapeAllowed(edges, [1, 6], 4, 4)).toBe(false);
-		expect(shapeAllowed(edges, [3, 6], 4, 6)).toBe(true);
-		expect(shapeAllowed(edges, [3, 6], 4, 7)).toBe(false);
+	it('counts each further power at 0.6 of the one before', () => {
+		// k = 3, 4, 6: 0.7 * (4 + 0.6 * 3) = 4.06, so 5 more terms.
+		expect(extraTerms([3, 4, 6])).toBe(5);
+		expect(shapeAllowed(edges, [3, 4, 6], 3, 11)).toBe(true);
+		expect(shapeAllowed(edges, [3, 4, 6], 3, 12)).toBe(false);
+		// k = 1, ..., 6: 0.7 * (5 + 0.6 * 4 + 0.36 * 3 + 0.216 * 2) = 6.24, so 7.
+		expect(extraTerms([1, 2, 3, 4, 5, 6])).toBe(7);
+		expect(shapeAllowed(edges, [1, 2, 3, 4, 5, 6], 3, 13)).toBe(true);
+		expect(shapeAllowed(edges, [1, 2, 3, 4, 5, 6], 3, 14)).toBe(false);
 	});
 
 	it('takes fewer terms than the smallest category of a row, from two powers on', () => {
@@ -48,15 +60,6 @@ describe('shapeAllowed', () => {
 		]);
 		expect(shapeAllowed(withRow, [2, 4, 6, 8, 10], 8, 8)).toBe(true);
 		expect(shapeAllowed(withRow, [10], 8, 8)).toBe(false);
-	});
-
-	it('keeps adding terms for four and more powers, without a jump', () => {
-		// k = 1, 2, 3, 6: five more terms. Below the last row of categories the
-		// edge is 1 for six terms a side, so 6 against 6 is the widest there.
-		expect(shapeAllowed(edges, [1, 2, 3, 6], 6, 6)).toBe(true);
-		expect(shapeAllowed(edges, [1, 2, 3, 6], 6, 7)).toBe(false);
-		expect(shapeAllowed(edges, [1, 2, 3, 4, 5, 6], 3, 18)).toBe(true);
-		expect(shapeAllowed(edges, [1, 2, 3, 4, 5, 6], 3, 19)).toBe(false);
 	});
 
 	it('knows no shapes for a largest power without categories', () => {
@@ -85,19 +88,30 @@ describe('shapeAllowed', () => {
 });
 
 describe('gridRows', () => {
-	it('starts each row at the fewest terms of the largest power picked', () => {
+	it('follows the curve of the largest power picked, from a against a', () => {
+		// k = 2, 6: 2 more terms.
 		const rows = gridRows(edges, [2, 6]);
-		expect(rows.get(1)).toEqual([5, 8]);
-		expect(rows.get(3)).toEqual([3, 6]);
-		expect(rows.get(4)).toEqual([4, 5]);
-		expect(rows.has(5)).toBe(false);
+		expect(rows.get(1)).toEqual([1, 13]);
+		expect(rows.get(3)).toEqual([3, 8]);
+		expect(rows.get(4)).toEqual([4, 6]);
+		expect(rows.get(5)).toEqual([5, 5]);
+		expect(rows.has(6)).toBe(false);
 	});
 
 	it('widens with every power picked', () => {
+		// k = 1, 2, 4, 6: 0.7 * (4 + 0.6 * 2) rounded up, 4 more terms.
 		const rows = gridRows(edges, [1, 2, 4, 6]);
-		expect(rows.get(1)).toEqual([5, 12]);
-		expect(rows.get(6)).toEqual([6, 7]);
-		expect(rows.has(7)).toBe(false);
+		expect(rows.get(1)).toEqual([1, 15]);
+		expect(rows.get(5)).toEqual([5, 7]);
+		expect(rows.has(6)).toBe(false);
+	});
+
+	it('gives one power the rows of its categories', () => {
+		expect([...gridRows(edges, [1, 6])]).toEqual([
+			[1, [5, 6]],
+			[2, [4, 5]],
+			[3, [3, 4]]
+		]);
 	});
 });
 
@@ -116,10 +130,19 @@ describe('third powers', () => {
 });
 
 describe('tableAccepts', () => {
-	it('wants two powers besides k = 1 and a largest power the table covers', () => {
+	it('wants two powers besides k = 1 and an allowed shape', () => {
 		expect(tableAccepts(edges, [2, 3], 2, 3)).toBe(true);
 		expect(tableAccepts(edges, [1, 3], 2, 3)).toBe(false);
-		expect(tableAccepts(edges, [2, 4], 2, 3)).toBe(false);
+		// Fourth powers are taken too, along the curve of their categories (1, 3)
+		// and (1, 4); 3 against 3 for k = 2, 4 has too many solutions.
+		const fourth = categoryEdges([
+			{ exponent: 4, left_count: 1, right_count: 3 },
+			{ exponent: 4, left_count: 1, right_count: 4 }
+		]);
+		expect(tableAccepts(fourth, [2, 4], 2, 3)).toBe(true);
+		expect(tableAccepts(fourth, [2, 4], 3, 3)).toBe(false);
+		expect(tableAccepts(fourth, [2, 4], 3, 4)).toBe(true);
+		expect(tableAccepts(fourth, [1, 2, 3, 4], 5, 5)).toBe(false);
 		expect(tableAccepts(edges, [3, 6], 3, 7)).toBe(true);
 		expect(tableAccepts(edges, [2, 6], 3, 6)).toBe(false);
 		expect(tableAccepts(edges, [1, 6], 3, 5)).toBe(false);
