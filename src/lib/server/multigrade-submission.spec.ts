@@ -25,6 +25,21 @@ describe('matchMultigrade', () => {
 		expect('match' in result && result.match.exponents).toBe(',1s,2,4,6,');
 	});
 
+	it('reads a line without powers for the largest power it holds for', () => {
+		const bare = matchMultigrade('23 + 19 + 13 + 6 = 22 + 21 + 9 + 8 + 5', edges);
+		expect('match' in bare && bare.match.exponents).toBe(',1s,2,4,6,');
+		const spaced = matchMultigrade('23 19 13 6 = 22, 21, 9 | 8 | 5', edges);
+		expect('match' in spaced && spaced.match.exponent).toBe(6);
+		const ninth = matchMultigrade(
+			'93 + 80 + 60 + 33 + 21 + 20 + 14 + 13 = 95 + 66 + 58 + 53 + 29 + 18 + 15',
+			edges
+		);
+		// These test limits know sixth powers only, so it is refused, but as k = 1, 2, 9.
+		expect('reason' in ninth && ninth.reason).toMatch(/k = 1, 2, 9 /);
+		// Holds for no power from 2 to 20: nothing to say as a multigrade.
+		expect(matchMultigrade('1 + 2 = 4 + 5 + 6', edges)).toEqual({ reason: null });
+	});
+
 	it('refuses a shape that is too plentiful', () => {
 		// k = 1, 2, 4, 6 with 5 against 5 terms (Chen Shuwen).
 		const result = matchMultigrade(

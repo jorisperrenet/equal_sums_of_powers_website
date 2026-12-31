@@ -29,23 +29,35 @@ export function matchMultigrade(
 	edges: CategoryEdges
 ): { match: MultigradeMatch } | { reason: string | null } {
 	const shape = shapeOf(line);
-	if (!shape || shape.exponents.size !== 1) return { reason: null };
-	const exponent = [...shape.exponents][0];
-	if (!Number.isInteger(exponent) || exponent < 2 || exponent > 20) return { reason: null };
-	let verified: ParsedEquation;
-	try {
-		// Verified as an equality of its own numbers of terms: the same checks as
-		// for a category (positive terms, no common factor, no term on both sides).
-		verified = parseAndVerify(line, {
-			id: 'multigrade',
-			exponent,
-			left_count: Math.min(shape.left, shape.right),
-			right_count: Math.max(shape.left, shape.right),
-			format: 'equality'
-		});
-	} catch (error) {
-		return { reason: error instanceof Error ? error.message : null };
+	if (!shape || shape.exponents.size > 1) return { reason: null };
+	// Written without powers, "93 + 80 + 60 = 95 + 66", the line is read for the
+	// largest power it holds for; the lower ones are found from that below.
+	const candidates = shape.exponents.size
+		? [...shape.exponents]
+		: Array.from({ length: 19 }, (_, index) => 20 - index);
+	let exponent = 0;
+	let verified: ParsedEquation | undefined;
+	let failure: string | null = null;
+	for (const candidate of candidates) {
+		if (!Number.isInteger(candidate) || candidate < 2 || candidate > 20) return { reason: null };
+		try {
+			// Verified as an equality of its own numbers of terms: the same checks as
+			// for a category (positive terms, no common factor, no term on both sides).
+			verified = parseAndVerify(line, {
+				id: 'multigrade',
+				exponent: candidate,
+				left_count: Math.min(shape.left, shape.right),
+				right_count: Math.max(shape.left, shape.right),
+				format: 'equality'
+			});
+			exponent = candidate;
+			break;
+		} catch (error) {
+			failure = error instanceof Error ? error.message : null;
+		}
 	}
+	// Without powers a line that holds for none is left to what the categories said.
+	if (!verified) return { reason: shape.exponents.size ? failure : null };
 	const also = alsoExponents(verified.left, verified.right, exponent);
 	const powers = [...also.map((entry) => entry.exponent), exponent];
 	if (powers.filter((power) => power > 1).length < 2) return { reason: null };
