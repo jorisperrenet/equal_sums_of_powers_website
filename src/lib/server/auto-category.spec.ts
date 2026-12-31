@@ -58,11 +58,11 @@ describe('matchCategories', () => {
 	it('explains an equation that is not equal', () => {
 		const found = matchCategories('3 + 19 + 22 = 10 + 15 + 24', categories);
 		expect(found.matches).toEqual([]);
-		expect(found.reason).toMatch(/differ/);
+		expect(found.reason).toBe('Not equal for any power from 2 to 20.');
 	});
 
 	it('says when no category has the shape', () => {
-		const found = matchCategories('1 + 2 = 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10', categories);
+		const found = matchCategories('1^5 + 2^5 = 3^5 + 4^5 + 5^5 + 6^5 + 7^5 + 8^5', categories);
 		expect(found.matches).toEqual([]);
 		expect(found.reason).toMatch(/No category/);
 	});
@@ -72,6 +72,9 @@ describe('shapeOf', () => {
 	it('counts terms separated by spaces, commas, semicolons or bars', async () => {
 		const { shapeOf } = await import('./auto-category');
 		expect(shapeOf('27 84, 110 | 133 = 144^5')).toMatchObject({ left: 4, right: 1 });
+		expect(shapeOf('27 84 110 133 = 144')?.holds).toEqual([5]);
+		expect(shapeOf('23 19 13 6 = 22 21 9 8 5')?.holds).toEqual([2, 4, 6]);
+		expect(shapeOf('27^5 + 84^5 + 110^5 + 133^5 = 144^5')?.holds).toBeNull();
 		expect(shapeOf('-5 4 4 = 3')).toMatchObject({ left: 3, right: 1 });
 		expect(shapeOf('4, -5; 4 = 3')).toMatchObject({ left: 3, right: 1 });
 	});

@@ -64,11 +64,33 @@ export function shapeOf(text: string) {
 				: Number([...match[2]].map((digit) => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(digit)).join(''))
 		)
 	);
-	return { left: counts[0], right: counts[1], exponents };
+	return { left: counts[0], right: counts[1], exponents, holds: powersHeld(sides, exponents.size) };
+}
+
+// For an equal sum written without powers, "27 + 84 + 110 + 133 = 144": every
+// power from 2 to 20 it holds for, found in one pass. Null when powers are
+// written or the line is not such a sum (a signed target, a near miss, a typo),
+// and then the categories decide as before.
+function powersHeld(sides: string[], written: number) {
+	if (written) return null;
+	const terms = sides.map((side) => side.split('+'));
+	if (terms.flat().some((term) => !/^\d{1,100}$/.test(term))) return null;
+	const [left, right] = terms.map((side) => side.map(BigInt));
+	const sum = (side: bigint[], power: bigint) =>
+		side.reduce((total, term) => total + term ** power, 0n);
+	const held: number[] = [];
+	for (let power = 2; power <= 20; power += 1) {
+		if (sum(left, BigInt(power)) === sum(right, BigInt(power))) held.push(power);
+	}
+	return held;
 }
 
 function fits(category: CategoryShape, shape: NonNullable<ReturnType<typeof shapeOf>>) {
 	if (shape.exponents.size && !shape.exponents.has(category.exponent)) return false;
+	// A bare equal sum is offered only to the powers it holds for.
+	if (shape.holds && (category.format ?? 'equality') === 'equality') {
+		if (!shape.holds.includes(category.exponent)) return false;
+	}
 	const { left, right } = shape;
 	const { left_count: m, right_count: n } = category;
 	if (category.format === 'target') {
@@ -113,7 +135,9 @@ export function matchCategories(
 	}
 	if (matches.size) return { matches: [...matches.values()], reason: '' };
 	// Prefer a reason about the equation itself over one about a category's shape.
-	const specific = errors.find((message) => !SHAPE_ERROR.test(message));
+	const specific =
+		errors.find((message) => !SHAPE_ERROR.test(message)) ??
+		(shapeOf(line)?.holds?.length === 0 ? 'Not equal for any power from 2 to 20.' : undefined);
 	return {
 		matches: [],
 		reason:
