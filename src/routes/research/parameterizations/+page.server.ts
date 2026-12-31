@@ -3,6 +3,8 @@ import {
 	allFamilies,
 	bucketGrid,
 	cellDivisions,
+	loadMultigradeShapes,
+	loadStepRows,
 	BUCKET_POWERS,
 	BUCKET_TERMS
 } from '$lib/server/parameterizations';
@@ -52,9 +54,19 @@ export const load: PageServerLoad = async ({ platform, cookies, url }) => {
 	let cell = null;
 	if (picked && inGrid) {
 		const [divisions, paths] = await Promise.all([
-			cached(`parameterizations/cell/${picked.k}/${picked.terms}`, () =>
-				cellDivisions(db, picked.k, picked.terms)
-			),
+			// Both pieces are shared by all cells: a crawler walking the overview
+			// then reads no rows of its own per cell.
+			cached(`parameterizations/cell/${picked.k}/${picked.terms}`, async () => {
+				const [rows, shapes] = await Promise.all([
+					cached('parameterization-steps', () => loadStepRows(db)),
+					createQueryCache(
+						platform,
+						url.origin,
+						'multigrade'
+					)('multigrade-shapes', () => loadMultigradeShapes(db))
+				]);
+				return cellDivisions(db, picked.k, picked.terms, rows, shapes);
+			}),
 			cachedCategoryPaths(db, platform, url.origin)()
 		]);
 		cell = {

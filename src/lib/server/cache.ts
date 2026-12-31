@@ -105,6 +105,7 @@ const STORED = new RegExp(
 			'reference-ids',
 			'powers',
 			'multigrade-groups',
+			'multigrade-shapes',
 			'sitemap',
 			'sitemap-posts',
 			'landing',

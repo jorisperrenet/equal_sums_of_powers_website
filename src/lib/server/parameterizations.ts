@@ -491,23 +491,30 @@ export type CellDivision = {
 	multigrade: boolean;
 };
 
+// The numbers of terms and powers of the multigrades without a category. The
+// condition of a cell has no index, so asking for one cell reads the whole
+// table: it is read once for all cells and kept by the caller.
+export type MultigradeShape = { a: number; b: number; exponents: string };
+
+export async function loadMultigradeShapes(db: D1Database): Promise<MultigradeShape[]> {
+	return rowsOf(
+		db
+			.prepare(`SELECT DISTINCT left_count AS a, right_count AS b, exponents FROM multigrades`)
+			.all<MultigradeShape>()
+	);
+}
+
 export async function cellDivisions(
 	db: D1Database,
 	k: number,
-	terms: number
+	terms: number,
+	rows: StepRows,
+	shapes: MultigradeShape[]
 ): Promise<CellDivision[]> {
-	const [data, multigrades] = await Promise.all([
-		stepData(db, k),
-		rowsOf(
-			db
-				.prepare(
-					`SELECT DISTINCT left_count AS a, right_count AS b FROM multigrades
-					 WHERE left_count + right_count = ? AND exponents LIKE ?`
-				)
-				.bind(terms, `%,${k},%`)
-				.all<{ a: number; b: number }>()
-		)
-	]);
+	const data = await stepData(db, k, rows);
+	const multigrades = shapes.filter(
+		(row) => row.a + row.b === terms && row.exponents.includes(`,${k},`)
+	);
 	const solved = data.solved.get(k) ?? [];
 	const reached = reachBySteps(data.bases.get(k) ?? [], solved);
 	const divisions: CellDivision[] = [];

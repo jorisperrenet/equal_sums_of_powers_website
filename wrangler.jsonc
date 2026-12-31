@@ -29,8 +29,13 @@
 	// The site's address. It was set up in the dashboard; it is repeated here so
 	// that a deploy, which applies this file, keeps it.
 	"routes": [{ "pattern": "powersums.jorisperrenet.com", "custom_domain": true }],
-	"workers_dev": true,
-	"preview_urls": true,
+	// Only the custom domain serves the site: the *.workers.dev and preview
+	// addresses pass by the firewall rules and have no cache.
+	"workers_dev": false,
+	"preview_urls": false,
+	// A stop for a runaway request, in CPU milliseconds. Pages take well under
+	// 200; building the file of all solutions (/download) takes the most.
+	"limits": { "cpu_ms": 5000 },
 	"observability": {
 		"logs": {
 			"enabled": true,
