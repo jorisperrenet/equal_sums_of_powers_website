@@ -237,4 +237,49 @@ describe('parseAndVerify', () => {
 		);
 		expect(() => parseAndVerify(`(6,1,7) ${meyrignac}`, restricted)).toThrow(/not divisible by 7/);
 	});
+
+	it('reads spaces, commas, semicolons and bars between terms like a plus sign', () => {
+		const fifth = { id: '5-1-4', exponent: 5, left_count: 1, right_count: 4 };
+		const written = parseAndVerify('27 + 84 + 110 + 133 = 144', fifth).equation;
+		for (const line of [
+			'27 84 110 133 = 144',
+			'27, 84, 110, 133 = 144',
+			'27,84,110,133=144',
+			'27 | 84 | 110 | 133 = 144',
+			'27; 84 110,133 = 144',
+			'27^5 84^5, 110 ^ 5 | 133⁵ = 144^5',
+			'(5, 1, 4) 144 = 27 84 110 133'
+		]) {
+			expect(parseAndVerify(line, fifth).equation).toBe(written);
+		}
+	});
+
+	it('never reads a comma as digit grouping', () => {
+		const cubes = { id: '3-1-3', exponent: 3, left_count: 1, right_count: 3 };
+		expect(() => parseAndVerify('1,234 + 5 + 6 = 7', cubes)).toThrow(/needs 1 terms/);
+	});
+
+	it('reads signed terms and a near miss with any separator', () => {
+		const target = {
+			id: '3-3-n',
+			exponent: 3,
+			left_count: 3,
+			right_count: 1,
+			format: 'target' as const
+		};
+		const written = parseAndVerify('3 = 4 + 4 - 5', target).equation;
+		for (const line of ['4, 4, -5 = 3', '-5 4 4 = 3', '3 = 4 | 4 | -5', '4 4 - 5 = 3']) {
+			expect(parseAndVerify(line, target).equation).toBe(written);
+		}
+		const near = {
+			id: '3-2-1',
+			exponent: 3,
+			left_count: 2,
+			right_count: 1,
+			format: 'near_miss' as const
+		};
+		expect(parseAndVerify('6, 8 = 9 - 1', near).equation).toBe(
+			parseAndVerify('6 + 8 = 9 - 1', near).equation
+		);
+	});
 });

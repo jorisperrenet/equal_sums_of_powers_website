@@ -32,11 +32,24 @@ function parseInteger(digits: string, sign = '') {
 	return BigInt(`${sign === '-' ? '-' : ''}${unsigned}`);
 }
 
+// The terms of an equation may be separated by +, spaces, commas, semicolons or
+// bars: "27 84 110 133 = 144" and "27, 84 | 110; 133 = 144" read as
+// "27+84+110+133=144". A comma never groups digits. Signs, = and ^ keep their
+// meaning, with or without spaces around them.
+export function plusSeparated(text: string) {
+	return text
+		.trim()
+		.replace(/\s*([-+=^])\s*/g, '$1')
+		.replace(/[\s,;|]+/g, '+')
+		.replace(/\++/g, '+')
+		.replace(/^\+|\+$|\+(?==)|(?<==)\+/g, '');
+}
+
 function parseSide(value: string, exponent: number): bigint[] {
 	if (!value) throw new Error('Both sides of the equation are required.');
 
 	return value.split('+').map((raw) => {
-		const token = raw.trim().replaceAll(',', '');
+		const token = raw.trim();
 		const match = token.match(/^(\d+)(?:\^(\d+))?$/);
 		if (!match) throw new Error(`“${raw.trim()}” is not a non-negative integer.`);
 		if (match[2] && Number(match[2]) !== exponent) {
@@ -86,7 +99,7 @@ function parseSignedSide(value: string, exponent: number): bigint[] {
 		.replace(/(?!^)-/g, '+-');
 	if (!normalized) throw new Error('Enter the signed power sum.');
 
-	return normalized.split('+').map((token) => {
+	return normalized.split(/\++/).map((token) => {
 		const match = token.match(/^([+-]?)(\d+)(?:\^(\d+))?$/);
 		if (!match) throw new Error(`“${token}” is not a valid signed integer term.`);
 		if (match[3] && Number(match[3]) !== exponent) {
@@ -190,7 +203,7 @@ export function parseAndVerify(rawInput: string, category: CategoryShape): Parse
 			throw new Error('The category prefix does not match the selected category.');
 		}
 	}
-	const input = prefix ? normalized.slice(prefix[0].length) : normalized;
+	const input = plusSeparated(prefix ? normalized.slice(prefix[0].length) : normalized);
 	const parts = input.split('=');
 	if (parts.length !== 2) throw new Error('Use exactly one equals sign.');
 	if (category.format === 'target') {

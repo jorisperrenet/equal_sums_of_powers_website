@@ -1,4 +1,9 @@
-import { parseAndVerify, type CategoryShape, type ParsedEquation } from './equations';
+import {
+	parseAndVerify,
+	plusSeparated,
+	type CategoryShape,
+	type ParsedEquation
+} from './equations';
 
 // Finds every category an equation belongs to, for a submission that does not
 // name one. The equation is offered to each category as written, and then in
@@ -49,12 +54,9 @@ function otherForms({ category, verified }: CategoryMatch): string[] {
 // read without verifying anything. It rules out nearly every category before
 // the exact check, which would otherwise run (and fail) once per category.
 export function shapeOf(text: string) {
-	const sides = text
-		.replace(/^\s*\([^)]*\)/, '')
-		.replaceAll('−', '-')
-		.split('=');
+	const sides = plusSeparated(text.replace(/^\s*\([^)]*\)/, '').replaceAll('−', '-')).split('=');
 	if (sides.length !== 2) return null;
-	const counts = sides.map((side) => side.trim().replace(/^[+-]/, '').split(/[+-]/).length);
+	const counts = sides.map((side) => side.replace(/^[+-]/, '').split(/[+-]+/).length);
 	const exponents = new Set(
 		[...text.matchAll(/\^\s*(\d+)|([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g)].map((match) =>
 			match[1]

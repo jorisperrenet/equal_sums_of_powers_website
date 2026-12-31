@@ -67,3 +67,12 @@ describe('matchCategories', () => {
 		expect(found.reason).toMatch(/No category/);
 	});
 });
+
+describe('shapeOf', () => {
+	it('counts terms separated by spaces, commas, semicolons or bars', async () => {
+		const { shapeOf } = await import('./auto-category');
+		expect(shapeOf('27 84, 110 | 133 = 144^5')).toMatchObject({ left: 4, right: 1 });
+		expect(shapeOf('-5 4 4 = 3')).toMatchObject({ left: 3, right: 1 });
+		expect(shapeOf('4, -5; 4 = 3')).toMatchObject({ left: 3, right: 1 });
+	});
+});
