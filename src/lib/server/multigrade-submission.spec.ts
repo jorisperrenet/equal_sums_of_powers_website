@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { categoryEdges } from '$lib/multigrade-limits';
+import { resolveSignedLine, splitSignedLine } from '$lib/multigrade';
 import { matchMultigrade } from './multigrade-submission';
 
 // The equality categories of sixth powers; third powers have none.
@@ -79,4 +80,30 @@ describe('matchMultigrade', () => {
 		const result = matchMultigrade('37^3 + 62^3 = 21^3 + 26^3 + 65^3', edges);
 		expect('reason' in result && result.reason).toBeTruthy();
 	});
+});
+
+describe('a line with signs', () => {
+	// Fourth powers with categories up to 3 against 3 terms: 4 against 6 is none.
+	const fourth = categoryEdges(
+		[
+			[2, 2],
+			[2, 3],
+			[3, 3]
+		].map(([left_count, right_count]) => ({ exponent: 4, left_count, right_count }))
+	);
+	for (const power of [4, 5]) {
+		it(`counts its signed powers in the limits when written in power ${power}`, () => {
+			const written =
+				[7, 7, 14, 14].map((t) => `${t}^${power}`).join(' + ') +
+				' = ' +
+				['(-1)', '2', '4', '10', '12', '15'].map((t) => `${t}^${power}`).join(' + ');
+			const given = splitSignedLine(written)!;
+			const resolved = resolveSignedLine(given.signs, power);
+			if (typeof resolved === 'string') throw new Error(resolved);
+			// It holds for k = 1, …, 5 with signs, and takes the limits of those five
+			// powers without signs: 4 against 6 is fewer than 5 against 6.
+			const result = matchMultigrade(resolved.line, fourth, resolved.signs);
+			expect('reason' in result && result.reason).toMatch(/k = 1, 2, 3, 4, 5/);
+		});
+	}
 });

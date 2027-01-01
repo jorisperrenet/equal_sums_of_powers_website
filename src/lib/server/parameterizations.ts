@@ -148,7 +148,8 @@ async function withShapeText(
 	left: number,
 	right: number,
 	powersLike: string,
-	power: number | null
+	power: number | null,
+	keep?: (powers: string) => boolean
 ): Promise<Family[]> {
 	if (!families.length) return families;
 	const rows = await rowsOf(
@@ -169,7 +170,9 @@ async function withShapeText(
 			}>()
 	);
 	// Per family the shape with the fewest powers: the one closest to the page.
-	const byFamily = new Map(rows.map((row) => [row.id, row]));
+	const byFamily = new Map(
+		rows.filter((row) => !keep || keep(row.powers)).map((row) => [row.id, row])
+	);
 	return families.map((family) => {
 		const row = byFamily.get(family.id);
 		if (!row) return family;
@@ -188,7 +191,7 @@ async function withShapeText(
 			parts.push(
 				`For example $${side(row.example_left)}=${side(row.example_right)}$${
 					power === null
-						? ` for $k=${powersWritten({ powers: parsePowers(row.powers), signed: parseSigned(row.powers) }, '\\pm ').join(',')}$`
+						? ` for $k=${powersWritten({ powers: parsePowers(row.powers), signed: parseSigned(row.powers) }, 'tex')}$`
 						: ''
 				}.`
 			);
@@ -230,9 +233,11 @@ export async function familiesForCategory(
 // terms when a shape is picked. Without a shape they are listed by name only.
 // Whether a stored list of powers, ",1s,2,4,6,", holds every picked power as
 // written: what `powers LIKE '%,2,%'` asks for each of them.
-function holdsAll(stored: string, picked: number[]) {
+function holdsAll(stored: string, picked: number[], signed = false) {
 	const tokens = stored.split(',');
-	return picked.every((power) => tokens.includes(String(power)));
+	return picked.every(
+		(power) => tokens.includes(String(power)) || (signed && tokens.includes(`${power}s`))
+	);
 }
 
 // `shapes` is the list of every published shape (loadStepRows) and `all` the
@@ -244,14 +249,16 @@ export async function familiesForPowers(
 	powers: number[],
 	shape: [number, number] | null,
 	shapes: StepRows['shapes'],
-	all: () => Promise<Family[]>
+	all: () => Promise<Family[]>,
+	signed = false
 ): Promise<Family[]> {
 	if (!powers.length) return [];
 	const [left, right] = shape ? [...shape].sort((a, b) => a - b) : [0, 0];
 	const posts = new Set(
 		shapes
 			.filter(
-				(row) => holdsAll(row.powers, powers) && (!shape || (row.a === left && row.b === right))
+				(row) =>
+					holdsAll(row.powers, powers, signed) && (!shape || (row.a === left && row.b === right))
 			)
 			.map((row) => Number(row.post_id))
 	);
@@ -261,7 +268,17 @@ export async function familiesForPowers(
 	if (!shape) return families;
 	// One pattern suffices for choosing the example of each family: the
 	// families were already matched on every picked power.
-	return withShapeText(db, families, left, right, `%,${powers[powers.length - 1]},%`, null);
+	// With signs allowed the largest picked power may be a signed one: its
+	// shapes are then matched in full here rather than by one pattern.
+	return withShapeText(
+		db,
+		families,
+		left,
+		right,
+		signed ? '%' : `%,${powers[powers.length - 1]},%`,
+		null,
+		signed ? (stored) => holdsAll(stored, powers, true) : undefined
+	);
 }
 
 // For the grid of a power: the best grade known for each pair of numbers of
@@ -835,12 +852,13 @@ export function ownShapesForPower(
 // keyed "left,right" with left <= right.
 export function gradesForPowers(
 	shapes: StepRows['shapes'],
-	powers: number[]
+	powers: number[],
+	signed = false
 ): Record<string, Grade> {
 	const grades: Record<string, Grade> = {};
 	if (!powers.length) return grades;
 	for (const row of shapes) {
-		if (!holdsAll(row.powers, powers)) continue;
+		if (!holdsAll(row.powers, powers, signed)) continue;
 		const key = `${row.a},${row.b}`;
 		// The best grade of the cell, as MAX(grade) gave it.
 		if (!grades[key] || row.grade > grades[key]) grades[key] = row.grade;

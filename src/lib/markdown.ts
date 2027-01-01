@@ -394,22 +394,26 @@ const SYMBOLS: Record<string, string> = {
 };
 
 export function titleText(title: string): string {
-	return (title ?? '')
-		.replace(/\$/g, '')
-		.replace(/\^\{?(\d+)\}?/g, (_match, digits: string) =>
-			[...digits].map((digit) => SUPERSCRIPTS[digit]).join('')
-		)
-		.replace(/_\{?(\d+)\}?/g, (_match, digits: string) =>
-			[...digits].map((digit) => SUBSCRIPTS[Number(digit)]).join('')
-		)
-		.replace(
-			/\\(ne|le|ge|dots|cdots|ldots|cdot|times|pm|mid|equiv|to)\b/g,
-			(_match, name: string) => SYMBOLS[name]
-		)
-		.replace(/\\pmod\s*\{?(\d+)\}?/g, '(mod $1)')
-		.replace(/\\(?:,|;|!| )/g, ' ')
-		.replace(/\\[a-zA-Z]+/g, '')
-		.replace(/[{}]/g, '')
-		.replace(/\s+/g, ' ')
-		.trim();
+	return (
+		(title ?? '')
+			.replace(/\$/g, '')
+			.replace(/\^\{?(\d+)\}?/g, (_match, digits: string) =>
+				[...digits].map((digit) => SUPERSCRIPTS[digit]).join('')
+			)
+			.replace(/_\{?(\d+)\}?/g, (_match, digits: string) =>
+				[...digits].map((digit) => SUBSCRIPTS[Number(digit)]).join('')
+			)
+			// ±1, not ± 1, for the powers that hold with signs.
+			.replace(/\\pm\s+(?=\d)/g, '±')
+			.replace(
+				/\\(ne|le|ge|dots|cdots|ldots|cdot|times|pm|mid|equiv|to)\b/g,
+				(_match, name: string) => SYMBOLS[name]
+			)
+			.replace(/\\pmod\s*\{?(\d+)\}?/g, '(mod $1)')
+			.replace(/\\(?:,|;|!| )/g, ' ')
+			.replace(/\\[a-zA-Z]+/g, '')
+			.replace(/[{}]/g, '')
+			.replace(/\s+/g, ' ')
+			.trim()
+	);
 }

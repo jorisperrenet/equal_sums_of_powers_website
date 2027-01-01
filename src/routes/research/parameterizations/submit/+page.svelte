@@ -186,7 +186,8 @@
 					<p class="text-xs text-[#555]">
 						In positive whole numbers, with no term on both sides. It decides where the family is
 						shown: with the category of each power, and with this list of powers on the Multigrade
-						page. Write ±1 for a power that holds only after some terms get a minus sign.
+						page. Powers that hold only after some terms get a minus sign come last, after one ±: 2,
+						4, 6; ±1, 3, with one choice of signs for all of them.
 					</p>
 					<label class="mt-2 block text-sm" for="family-powers">Powers it holds for</label>
 					<input

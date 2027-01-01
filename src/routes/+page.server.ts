@@ -40,7 +40,16 @@ import { categoryEquationTex, categoryLabelTex } from '$lib/category-tex';
 import { matchCategories, shapeOf, type CategoryMatch } from '$lib/server/auto-category';
 import { bookkeepingIsDeferrable, deferredBookkeeping } from '$lib/server/bookkeeping';
 import { parseAndVerify, type CategoryShape } from '$lib/server/equations';
-import { alsoExponents, isAlsoToken, serializeAlso } from '$lib/multigrade';
+import {
+	alsoExponents,
+	isAlsoToken,
+	liftLine,
+	resolveSignedLine,
+	serializeAlso,
+	splitSignedLine,
+	type GivenSigns
+} from '$lib/multigrade';
+import { splitPowers, storedEntries, writePowers } from '$lib/signed-powers';
 import { TARGET_MAX, TARGET_MIN } from '$lib/target-range';
 import { maxTermKey, serializeTerms, storedTimestamp } from '$lib/terms';
 import type { D1Database } from '@cloudflare/workers-types';
@@ -1084,6 +1093,8 @@ export const actions: Actions = {
 			right: string;
 			powers: number[];
 			exponents: string;
+			// The signed terms, when the line gave signs that a lower power needs.
+			signedTerms: string | null;
 			maxTerm: number | string;
 			line: number;
 		};
@@ -1103,8 +1114,9 @@ export const actions: Actions = {
 			// Every reason a category did not take the line, for the table of results.
 			notes: [] as string[],
 			added: [] as CategoryShape[],
-			// The powers of a line that was added to the Multigrade page.
-			multigrade: null as number[] | null
+			// Where a line was added on the Multigrade page: its shape, as
+			// ((k=2,4,6; ±1,3), 5, 5), and the powers that hold as written.
+			multigrade: null as { label: string; plain: number[] } | null
 		}));
 		const categoryName = (category: CategoryShape) =>
 			category.notation ??
@@ -1125,22 +1137,46 @@ export const actions: Actions = {
 					...(lineOutcome[index].multigrade
 						? [
 								{
-									name: `Multigrade, k = ${lineOutcome[index].multigrade!.join(', ')}`,
-									path: `/multigrade/?k=${lineOutcome[index].multigrade!.join(',')}`
+									name: `Multigrade ${lineOutcome[index].multigrade!.label}`,
+									path: `/multigrade/?k=${lineOutcome[index].multigrade!.plain.join(',')}`
 								}
 							]
 						: [])
 				],
 				notes: lineOutcome[index].notes
 			}));
-		for (const [index, line] of equationLines.entries()) {
+		for (const [index, written] of equationLines.entries()) {
 			let matches: CategoryMatch[];
+			// A line may give signs, (-16)^6 for a negative term: the terms are
+			// read as positive and the signs serve the odd lower powers only.
+			const given = splitSignedLine(written);
+			let line = given?.line ?? written;
+			let signs: GivenSigns | null = null;
 			try {
+				if (given) {
+					const power = shapeOf(given.line)?.exponents;
+					if (!power || power.size !== 1) {
+						throw new Error('Write one power when you give signs, as in 21^6 + (-16)^6 = …');
+					}
+					const resolved = resolveSignedLine(given.signs, [...power][0]);
+					if (typeof resolved === 'string') throw new Error(resolved);
+					line = resolved.line;
+					signs = resolved.signs;
+				} else {
+					const lifted = liftLine(line);
+					if (lifted) {
+						line = lifted.line;
+						// A note only: a later reason for not adding the line stays the reason.
+						lineOutcome[index].notes.push(
+							`holds for k = ${lifted.to} as well, so it is read as a solution in ${lifted.to}th powers.`
+						);
+					}
+				}
 				if (automatic) {
 					const found = matchCategories(line, allCategories);
 					if (!found.matches.length) {
 						// No category takes it: it may still be a multigrade.
-						const multigrade = matchMultigrade(line, edges);
+						const multigrade = matchMultigrade(line, edges, signs);
 						if (!('match' in multigrade)) throw new Error(multigrade.reason ?? found.reason);
 						const { exponent, verified, powers, exponents } = multigrade.match;
 						const left = serializeTerms(verified.left);
@@ -1160,6 +1196,10 @@ export const actions: Actions = {
 							right,
 							powers,
 							exponents,
+							signedTerms:
+								signs && exponents.includes('s')
+									? JSON.stringify([signs.left, signs.right].map((side) => side.map(String)))
+									: null,
 							maxTerm: maxTermKey([...verified.left, ...verified.right]),
 							line: index
 						});
@@ -1209,7 +1249,9 @@ export const actions: Actions = {
 					maxTerm: maxTermKey([...verified.left, ...verified.right]),
 					alsoExponents:
 						category.format === 'equality' || category.format === undefined
-							? serializeAlso(alsoExponents(verified.left, verified.right, category.exponent))
+							? serializeAlso(
+									alsoExponents(verified.left, verified.right, category.exponent, signs)
+								)
 							: null,
 					line: index
 				});
@@ -1269,7 +1311,15 @@ export const actions: Actions = {
 			note(result.line, 'already on the Multigrade page.');
 			return false;
 		});
-		for (const result of newMultigrades) lineOutcome[result.line].multigrade = result.powers;
+		const multigradeShape = (result: MultigradeResult) => {
+			const { plain, signed } = splitPowers(storedEntries(result.exponents));
+			return {
+				label: `((k=${writePowers(plain, signed, 'compact')}), ${result.leftCount}, ${result.rightCount})`,
+				plain
+			};
+		};
+		for (const result of newMultigrades)
+			lineOutcome[result.line].multigrade = multigradeShape(result);
 		const skipped = lineOutcome
 			.map((outcome, index) => ({ ...outcome, index }))
 			.filter((outcome) => outcome.candidates === 0);
@@ -1318,8 +1368,8 @@ export const actions: Actions = {
 			const multigradeStatement = db.prepare(
 				`INSERT INTO multigrades
 					 (id, exponent, left_count, right_count, contributor_id, left_terms, right_terms,
-					  exponents, tool_text, max_term, discovered_at)
-					 SELECT ?, ?, ?, ?, id, ?, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
+					  exponents, tool_text, max_term, discovered_at, signed_terms)
+					 SELECT ?, ?, ?, ?, id, ?, ?, ?, ?, ?, ?, ? FROM contributors WHERE name = ?`
 			);
 			newMultigrades.forEach((result, index) =>
 				statements.push(
@@ -1334,6 +1384,7 @@ export const actions: Actions = {
 						resultToolUrl ? null : resultToolName || null,
 						result.maxTerm,
 						now,
+						result.signedTerms,
 						username
 					)
 				)
@@ -1419,7 +1470,15 @@ export const actions: Actions = {
 			...[...addedPerCategory.values()].map(
 				({ category, count }) => `${count} to ${categoryName(category)}`
 			),
-			...(newMultigrades.length ? [`${newMultigrades.length} to Multigrade`] : [])
+			// "3 to Multigrade ((k=2,4,6; ±1,3), 5, 5)", one entry per shape.
+			...[
+				...newMultigrades
+					.map((result) => multigradeShape(result).label)
+					.reduce(
+						(counts, label) => counts.set(label, (counts.get(label) ?? 0) + 1),
+						new Map<string, number>()
+					)
+			].map(([label, count]) => `${count} to Multigrade ${label}`)
 		].join(', ');
 		const addedCount = newResults.length + newMultigrades.length;
 
@@ -1429,7 +1488,12 @@ export const actions: Actions = {
 			path: '/',
 			details: [
 				resultToolName && `Tool: ${resultToolName} ${resultToolUrl}`,
-				...equationLines.slice(0, 20).map((line) => line.slice(0, 300))
+				// Every line that added something, with where it went: at most 100
+				// lines can be sent at a time.
+				...lineResults()
+					.filter((line) => line.added.length)
+					.slice(0, 100)
+					.map((line) => `${line.text}\n  → ${line.added.map((added) => added.name).join(', ')}`)
 			]
 		});
 		indexNow(event, [

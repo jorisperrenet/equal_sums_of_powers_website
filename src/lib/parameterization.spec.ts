@@ -56,10 +56,13 @@ describe('a power that holds only with signs', () => {
 
 	it('is written with ± in every form of the label', () => {
 		const shape = { powers: [1, 2, 4, 6], signed: [1], left: 4, right: 4 };
-		expect(shapeLabel(shape)).toBe('((k=±1,2,4,6), 4, 4)');
-		expect(shapeTex(shape)).toBe('((k=\\pm 1,2,4,6),\\,4,\\,4)');
-		expect(shapeHtml(shape)).toContain('(<i>k</i> = ±1, 2, 4, 6), 4, 4');
-		expect(lightTitleHtml(`Family $${shapeTex(shape)}$`)).toContain('<i>k</i> = ±1, 2, 4, 6');
+		expect(shapeLabel(shape)).toBe('((k=2,4,6; ±1), 4, 4)');
+		expect(shapeTex(shape)).toBe('((k=2,4,6;\\,\\pm 1),\\,4,\\,4)');
+		expect(shapeHtml(shape)).toContain('(<i>k</i> = 2, 4, 6; ±1), 4, 4');
+		expect(lightTitleHtml(`Family $${shapeTex(shape)}$`)).toContain('<i>k</i> = 2, 4, 6; ±1');
+		const two = { powers: [1, 2, 3, 4, 6], signed: [1, 3], left: 5, right: 5 };
+		expect(shapeLabel(two)).toBe('((k=2,4,6; ±1,3), 5, 5)');
+		expect(lightTitleHtml(`Family $${shapeTex(two)}$`)).toContain('<i>k</i> = 2, 4, 6; ±1, 3');
 		expect(shapeLabel({ ...shape, signed: [] })).toBe('((k=1,2,4,6), 4, 4)');
 	});
 
@@ -70,11 +73,14 @@ describe('a power that holds only with signs', () => {
 		expect(parseSigned(',1,6,')).toEqual([]);
 	});
 
-	it('is read as ±1, +-1 or 1s, and only where signs are free', () => {
-		for (const text of ['±1, 6', '+-1 6', '6, 1s', '+/- 1, 6'])
+	it('is read after one ±, and only where signs are free', () => {
+		for (const text of ['6; ±1', '6 +-1', '6, 1s', '6; +/- 1'])
 			expect(readPowers(text)).toEqual({ powers: [1, 6], signed: [1] });
-		expect(typeof readPowers('±2, 6')).toBe('string');
-		expect(typeof readPowers('±1, 3, 6')).toBe('string');
+		expect(readPowers('2, 4, 6; ±1, 3')).toEqual({ powers: [1, 2, 3, 4, 6], signed: [1, 3] });
+		// Everything after the ± is signed: the old "±1, 2, 4, 6" is refused.
+		expect(typeof readPowers('±1, 2, 4, 6')).toBe('string');
+		expect(typeof readPowers('6; ±2')).toBe('string');
+		expect(typeof readPowers('3, 6; ±1')).toBe('string');
 	});
 
 	it('is checked with signs, and refused where the power holds as written', () => {
@@ -82,14 +88,20 @@ describe('a power that holds only with signs', () => {
 		expect(checkExample([1, 6], left, right)).toContain('power 1');
 		expect(checkExample([3, 6], left, right, [3])).toContain('No choice of signs');
 		expect(checkExample([1, 2], [1n, 6n, 8n], [2n, 4n, 9n], [1])).toContain('without ±');
+		// Chen Shuwen: one choice of signs serves k = 1 and 3 together.
+		const chen = [
+			[21n, 16n, 15n, 8n, 2n],
+			[20n, 19n, 12n, 7n, 6n]
+		];
+		expect(checkExample([1, 2, 3, 4, 6], chen[0], chen[1], [1, 3])).toBeNull();
 	});
 
 	it('survives the text an editor types', () => {
-		const shapes = readShapes('±1, 6 | 405, 307, 140 | 372, 371, 43');
+		const shapes = readShapes('6; ±1 | 405, 307, 140 | 372, 371, 43');
 		expect(Array.isArray(shapes)).toBe(true);
 		if (!Array.isArray(shapes)) return;
 		expect(shapes[0].signed).toEqual([1]);
-		expect(shapesAsText(shapes)).toContain('±1, 6 |');
+		expect(shapesAsText(shapes)).toContain('6; ±1 |');
 	});
 });
 

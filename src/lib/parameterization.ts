@@ -16,8 +16,9 @@ export const GRADE_ABOUT: Record<Grade, string> = {
 };
 
 // The powers of a shape in rising order. Those in `signed` hold only after some
-// terms are given a minus sign, and are written with ± wherever a shape is
-// shown: ((k=±1,2,4,6), 4, 4) is another shape than ((k=1,2,4,6), 4, 4).
+// terms are given a minus sign, one choice of signs for all of them, and are
+// written after the others under one ± (signed-powers.ts): ((k=2,4,6; ±1), 4, 4)
+// is another shape than ((k=1,2,4,6), 4, 4).
 export type FamilyShape = { powers: number[]; signed?: number[]; left: number; right: number };
 
 // A shape with the solution that shows it and what is said about it.
@@ -67,7 +68,8 @@ export function familyMarkdown(family: {
 	return parts.join('\n\n');
 }
 
-import { signedForm } from './multigrade';
+import { sharedSigns } from './multigrade';
+import { writePowers, type PowerStyle } from './signed-powers';
 
 // ',1s,2,4,6,' as stored, [1, 2, 4, 6] as used. A signed power is stored with
 // an s after it, as in multigrades.exponents, so that a search for ',1,' finds
@@ -91,43 +93,59 @@ export function storePowers(powers: number[], signed: number[] = []): string {
 	return `,${powers.map((power) => (signed.includes(power) ? `${power}s` : power)).join(',')},`;
 }
 
-// The powers of a shape as they are written: 2, or ±1 for a signed one.
-export function powersWritten(shape: { powers: number[]; signed?: number[] }, pm = '±'): string[] {
-	return shape.powers.map((power) =>
-		shape.signed?.includes(power) ? `${pm}${power}` : `${power}`
+// The powers of a shape as they are written: "2,4,6; ±1,3".
+export function powersWritten(
+	shape: { powers: number[]; signed?: number[] },
+	style: PowerStyle = 'compact'
+): string {
+	const signed = shape.signed ?? [];
+	return writePowers(
+		shape.powers.filter((power) => !signed.includes(power)),
+		signed,
+		style
 	);
 }
 
 export function shapeLabel(shape: FamilyShape): string {
 	// One power: (5, 1, 5). Several: ((k=1,2,4), 3, 3), the powers in the place
-	// of the one power.
+	// of the one power, and ((k=2,4,6; ±1,3), 5, 5) with signed ones.
 	return shape.powers.length === 1
 		? `(${shape.powers[0]}, ${shape.left}, ${shape.right})`
-		: `((k=${powersWritten(shape).join(',')}), ${shape.left}, ${shape.right})`;
+		: `((k=${powersWritten(shape)}), ${shape.left}, ${shape.right})`;
 }
 
-// The list of powers someone typed: "2, 4, 6", or "±1, 2, 4, 6" (also +-1 or
-// 1s) when the first powers agree only after some terms get a minus sign.
+// The list of powers someone typed: "2, 4, 6", or "2, 4, 6; ±1, 3" (± also
+// written +-) when the odd powers agree only after some terms get a minus sign.
+// Every power after the ± is signed; "1s" marks one as well.
 export function readPowers(text: string): { powers: number[]; signed: number[] } | string {
-	const parts = text
-		.replace(/\+\s*\/?\s*-\s*|±\s*/g, '±')
-		.split(/[\s,;]+/)
-		.filter(Boolean)
-		.map((part) => part.match(/^(±?)(\d{1,2})(s?)$/));
-	if (!parts.length) return 'Give the powers the identity holds for, such as 2, 4, 6.';
-	const read = parts.map((part) => ({
-		power: part ? Number(part[2]) : NaN,
-		signed: Boolean(part && (part[1] || part[3]))
-	}));
+	const normal = text.replace(/\+\s*\/?\s*-\s*/g, '±');
+	const at = normal.indexOf('±');
+	const list = (part: string, signed: boolean) =>
+		part
+			.replaceAll('±', ' ')
+			.split(/[\s,;]+/)
+			.filter(Boolean)
+			.map((token) => {
+				const match = token.match(/^(\d{1,2})(s?)$/);
+				return {
+					power: match ? Number(match[1]) : NaN,
+					signed: signed || Boolean(match?.[2])
+				};
+			});
+	const read =
+		at < 0
+			? list(normal, false)
+			: [...list(normal.slice(0, at), false), ...list(normal.slice(at), true)];
+	if (!read.length) return 'Give the powers the identity holds for, such as 2, 4, 6.';
 	if (read.some(({ power }) => !(power >= 1 && power <= 20)))
-		return 'The powers must be whole numbers from 1 to 20, a signed one written ±1.';
+		return 'The powers must be whole numbers from 1 to 20; those that hold only with signs come last, after ±, as in 2, 4, 6; ±1, 3.';
 	const powers = [...new Set(read.map(({ power }) => power))].sort((a, b) => a - b);
 	const largest = powers[powers.length - 1];
 	if (largest < 2) return 'The largest power must be at least 2.';
 	const signed = powers.filter((power) => read.some((one) => one.power === power && one.signed));
 	// Signs leave the other powers alone only when those are even.
 	if (signed.some((power) => power % 2 === 0))
-		return 'Only an odd power can hold with signs: an even power does not see them.';
+		return 'Only an odd power can hold with signs: an even power does not see them. Write the signed powers last, after ±, as in 2, 4, 6; ±1, 3.';
 	if (signed.length && powers.some((power) => power % 2 === 1 && !signed.includes(power)))
 		return 'A signed power needs every other power to be even: signs change the sums of odd powers.';
 	return { powers, signed };
@@ -143,7 +161,8 @@ export function readTerms(text: string): bigint[] | string {
 }
 
 // Null when the example holds for every power, otherwise what is wrong.
-// A signed power must hold for some choice of signs and not as written.
+// A signed power must hold with signs and not as written, and one choice of
+// signs must serve all the signed powers together.
 export function checkExample(
 	powers: number[],
 	left: bigint[],
@@ -162,10 +181,12 @@ export function checkExample(
 			return `The example holds for the power ${power} as written: give it without ±.`;
 		} else if (left.length + right.length > 10) {
 			return `A signed power is checked for at most 10 terms in all; leave ±${power} out.`;
-		} else if (!signedForm(left, right, power)) {
-			return `No choice of signs makes the example hold for the power ${power}.`;
 		}
 	}
+	if (signed.length && !sharedSigns(left, right, signed))
+		return signed.length === 1
+			? `No choice of signs makes the example hold for the power ${signed[0]}.`
+			: `No one choice of signs makes the example hold for the powers ${signed.join(', ')} together.`;
 	return null;
 }
 
@@ -216,7 +237,7 @@ export function shapesAsText(shapes: ShapeEntry[]): string {
 	return shapes
 		.map((shape) =>
 			[
-				`${powersWritten(shape).join(', ')} | ${shape.exampleLeft.join(', ')} | ${shape.exampleRight.join(', ')}${shape.finite ? ' | finite' : ''}`,
+				`${powersWritten(shape, 'text')} | ${shape.exampleLeft.join(', ')} | ${shape.exampleRight.join(', ')}${shape.finite ? ' | finite' : ''}`,
 				// An empty line inside the text would end the block.
 				...(shape.note.trim() ? [shape.note.trim().replace(/\n\s*\n/g, '\n')] : [])
 			].join('\n')
@@ -246,7 +267,7 @@ export function readShapes(text: string): ShapeEntry[] | string {
 				(other) =>
 					other.left === shape.left &&
 					other.right === shape.right &&
-					powersWritten(other).join() === powersWritten(shape).join()
+					powersWritten(other) === powersWritten(shape)
 			)
 		)
 			return `Shape ${index + 1} is listed twice.`;
@@ -259,7 +280,7 @@ export function readShapes(text: string): ShapeEntry[] | string {
 export function shapeTex(shape: FamilyShape): string {
 	return shape.powers.length === 1
 		? `(${shape.powers[0]},\\,${shape.left},\\,${shape.right})`
-		: `((k=${powersWritten(shape, '\\pm ').join(',')}),\\,${shape.left},\\,${shape.right})`;
+		: `((k=${powersWritten(shape, 'tex')}),\\,${shape.left},\\,${shape.right})`;
 }
 
 // And as HTML set like a formula (.shape-math in layout.css): lists of shapes
@@ -268,7 +289,7 @@ export function shapeHtml(shape: FamilyShape): string {
 	const body =
 		shape.powers.length === 1
 			? `${shape.powers[0]}, ${shape.left}, ${shape.right}`
-			: `(<i>k</i> = ${powersWritten(shape).join(', ')}), ${shape.left}, ${shape.right}`;
+			: `(<i>k</i> = ${powersWritten(shape, 'text')}), ${shape.left}, ${shape.right}`;
 	return `<span class="shape-math">(${body})</span>`;
 }
 
@@ -289,12 +310,13 @@ export function lightTitleHtml(title: string): string | null {
 			continue;
 		}
 		const several = piece.match(
-			/^\(\(k=((?:\\pm )?[-0-9,]+(?:\\pm [-0-9,]+)*|[-0-9,]*\\dots[-0-9,]*)\),\\,(\d+),\\,(\d+)\)$/
+			/^\(\(k=([-0-9,]+(?:;\\,\\pm [-0-9,]+)?|\\pm [-0-9,]+|[-0-9,]*\\dots[-0-9,]*)\),\\,(\d+),\\,(\d+)\)$/
 		);
 		const one = piece.match(/^\((\d+),\\,(\d+),\\,(\d+)\)$/);
 		if (several) {
 			const powers = several[1]
 				.replace('\\dots', '…')
+				.replace(';\\,', '; ')
 				.replaceAll('\\pm ', '±')
 				.split(',')
 				.join(', ');

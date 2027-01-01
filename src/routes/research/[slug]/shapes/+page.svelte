@@ -62,12 +62,13 @@
 				One block per shape, with an empty line between blocks. The first line of a block is
 				<code>powers | terms of one side | terms of the other</code>: a solution from the family in
 				positive whole numbers, which is checked. A power that holds only after some terms get a
-				minus sign is written ±1. Lines after it are the text shown for that shape (Markdown with
-				formulas between dollar signs), for instance the identity with its terms on the sides of
-				that shape. A category (k, m, n) shows the family when a shape has m against n terms and k
-				among its powers. A shape the family reaches at finitely many parameter values only, where a
-				term vanishes or cancels, gets <code>| finite</code> at the end of its first line: it is shown
-				on this page of the family and marks no category or grid.
+				minus sign comes last, after one ±: <code>2, 4, 6; ±1, 3</code>, where one choice of signs
+				must serve all the ± powers together. Lines after it are the text shown for that shape
+				(Markdown with formulas between dollar signs), for instance the identity with its terms on
+				the sides of that shape. A category (k, m, n) shows the family when a shape has m against n
+				terms and k among its powers. A shape the family reaches at finitely many parameter values
+				only, where a term vanishes or cancels, gets <code>| finite</code> at the end of its first line:
+				it is shown on this page of the family and marks no category or grid.
 			</p>
 			<textarea
 				id="shapes"

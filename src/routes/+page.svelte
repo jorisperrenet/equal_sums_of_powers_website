@@ -15,6 +15,7 @@
 	import { stickyHeader } from '$lib/sticky-header';
 	import { AUTO_CATEGORY } from '$lib/auto-category';
 	import { formatAlso, parseAlso, signedNote } from '$lib/multigrade';
+	import { splitPowers } from '$lib/signed-powers';
 	import { paginationPages } from '$lib/pagination';
 	import { MATRIX_SIDE, matrixCell, shortCount, tint } from '$lib/category-matrix';
 	import { parseStoredTerms } from '$lib/terms';
@@ -481,10 +482,14 @@
 		return categoryHref({ also: selected.length ? selected.join(',') : null });
 	}
 
-	// "-405 + 140 + 307 = -372 + 43 + 371": the signs under which the j-th powers agree.
+	// "-405 + 140 + 307 = -372 + 43 + 371": the one choice of signs under which the
+	// signed powers agree.
 	// Worked out in the browser only, so that serving the page costs nothing extra.
-	function signedNoteOf(leftTerms: string, rightTerms: string, exponent: number) {
-		return signedNote(parseStoredTerms(leftTerms), parseStoredTerms(rightTerms), exponent);
+	function signedNoteOf(leftTerms: string, rightTerms: string, exponents: number[]) {
+		return (
+			signedNote(parseStoredTerms(leftTerms), parseStoredTerms(rightTerms), exponents) ||
+			'Holds after changing the signs of some terms, one choice of signs for all of these powers.'
+		);
 	}
 
 	function resultPageHref(page: number) {
@@ -1334,7 +1339,7 @@
 							class="hover-note font-bold"
 							role="button"
 							tabindex="0"
-							data-note="Multigrade identities: the same terms also give equal sums for a lower exponent k. (±) means only after changing the signs of some terms. Select one or more to list those identities."
+							data-note="Multigrade identities: the same terms also give equal sums for a lower exponent k. ±1 means only after changing the signs of some terms; all the ± powers of a solution share one choice of signs, written after a semicolon: k = 2, 4; ±1, 3. Select one or more to list those identities."
 							>Also holds for:</span
 						>
 						{#each data.alsoOptions as option (option.token)}
@@ -1439,8 +1444,11 @@
 										{/if}
 										{#if data.alsoShown}
 											<td class="sol-cell">
-												{#each parseAlso(submission.also_exponents) as also, index (also.exponent)}
-													{index ? ', ' : ''}{#if also.signed}<span
+												{#if submission.also_exponents}
+													{@const also = splitPowers(parseAlso(submission.also_exponents))}
+													k = {also.plain.join(', ')}{#if also.signed.length}{also.plain.length
+															? '; '
+															: ''}<span
 															class="hover-note whitespace-nowrap"
 															role="button"
 															tabindex="0"
@@ -1448,11 +1456,11 @@
 																? signedNoteOf(
 																		submission.left_terms,
 																		submission.right_terms,
-																		also.exponent
+																		also.signed
 																	)
-																: undefined}>{formatAlso(also)}</span
-														>{:else}<span class="whitespace-nowrap">{formatAlso(also)}</span>{/if}
-												{/each}
+																: undefined}>±{also.signed.join(', ')}</span
+														>{/if}
+												{/if}
 											</td>
 										{/if}
 										<td class="sol-cell">{submission.username}</td>
@@ -1567,11 +1575,15 @@
 								{TARGET_MAX.toLocaleString('en-US')}; a common factor is allowed unless <i>N</i> = 0.
 							</li>
 							<li>
-								For three cubes with <i>N</i> a cube or twice a cube: no term has more than 7 digits,
-								because formulas give infinitely many larger solutions.
+								No term exceeds the limits of its category, such as 7 digits for three cubes with
+								<i>N</i> a cube or twice a cube, or 100 digits anywhere; and the identity is not on the
+								site already.
 							</li>
 							<li>
-								No term has more than 100 digits, and the identity is not on the site already.
+								Multigrades: write negative terms in brackets,
+								<code>21^6 + (-16)^6 + … = 20^6 + (-19)^6 + …</code>, to record the odd powers up to
+								20 that hold with those signs (k = 2, 4, 6; ±1, 3). Without brackets, signs are only
+								searched for up to 10 terms, below the written power.
 							</li>
 						</ul>
 					</div>

@@ -8,8 +8,11 @@
 // they agree only after changing the signs of some terms. Signs may change
 // only for an odd j under an even k, where they leave the k-th powers alone:
 //   405^6 + 307^6 + 140^6 = 372^6 + 371^6 + 43^6  and  -405 + 140 + 307 = -372 + 43 + 371.
-// Each exponent is tested on its own; two signed exponents of one identity
-// need not share a choice of signs.
+// All the signed exponents of one identity share one choice of signs: the
+// signed terms are then an identity for those exponents together (and for the
+// even ones, which do not see signs). Where the exponents that balance on their
+// own need different signs, the largest set that one choice serves is kept;
+// with at most MAX_SIGNED_TERMS terms no stored solution needs this.
 
 // Signs are tried only for identities of at most this many terms. With more
 // terms some choice of signs balances the first powers of almost any identity
@@ -96,6 +99,44 @@ export function signedForm(left: bigint[], right: bigint[], exponent: number) {
 	return { left: signed.slice(0, left.length), right: signed.slice(left.length) };
 }
 
+// One choice of signs (the first term kept positive) for which the sums of
+// every one of the exponents agree, as the signed terms of both sides, or null.
+// Only for identities of at most MAX_SIGNED_TERMS terms: 2^(n-1) choices.
+export function sharedSigns(left: bigint[], right: bigint[], exponents: number[]) {
+	const terms = [...left, ...right].map(absolute);
+	if (terms.length > MAX_SIGNED_TERMS || !terms.length) return null;
+	const sides = terms.map((_, index) => (index < left.length ? 1n : -1n));
+	const powers = exponents.map((exponent) => terms.map((term) => term ** BigInt(exponent)));
+	const odd = exponents.map((exponent) => exponent % 2 === 1);
+	for (let mask = 0; mask < 1 << (terms.length - 1); mask += 1) {
+		const sign = (index: number) => (index && (mask >> (index - 1)) & 1 ? -1n : 1n);
+		const holds = powers.every(
+			(list, which) =>
+				list.reduce(
+					(total, value, index) => total + sides[index] * (odd[which] ? sign(index) : 1n) * value,
+					0n
+				) === 0n
+		);
+		if (holds) {
+			const signed = terms.map((term, index) => sign(index) * term);
+			return { left: signed.slice(0, left.length), right: signed.slice(left.length) };
+		}
+	}
+	return null;
+}
+
+// Of the exponents that each balance with some signs, the largest set that one
+// choice of signs serves, in rising order. Nearly always all of them.
+function sharedExponents(left: bigint[], right: bigint[], exponents: number[]) {
+	if (exponents.length < 2 || sharedSigns(left, right, exponents)) return exponents;
+	let best: number[] = exponents.slice(0, 1);
+	for (let pick = 1; pick < 1 << exponents.length; pick += 1) {
+		const subset = exponents.filter((_, index) => (pick >> index) & 1);
+		if (subset.length > best.length && sharedSigns(left, right, subset)) best = subset;
+	}
+	return best;
+}
+
 // Signed terms written out for a note: "−405^1 + 140 …" without the exponent
 // for first powers.
 export function formatSignedSide(terms: bigint[], exponent: number) {
@@ -107,12 +148,12 @@ export function formatSignedSide(terms: bigint[], exponent: number) {
 		.join(' ');
 }
 
-// The note on a power that holds only with signs: the identity with the signs
-// for which the j-th powers agree, or '' when none are found.
-export function signedNote(left: bigint[], right: bigint[], exponent: number) {
-	const form = signedForm(left, right, exponent);
+// The note on the powers that hold only with signs: the terms with the one
+// choice of signs they share, or '' when none is found.
+export function signedNote(left: bigint[], right: bigint[], exponents: number[]) {
+	const form = sharedSigns(left, right, exponents);
 	if (!form) return '';
-	return `With these signs: ${formatSignedSide(form.left, exponent)} = ${formatSignedSide(form.right, exponent)}`;
+	return `With these signs, for k = ${exponents.join(', ')}: ${formatSignedSide(form.left, 1)} = ${formatSignedSide(form.right, 1)}`;
 }
 
 // Whether some choice of signs can make the residues sum to zero modulo the
@@ -133,8 +174,109 @@ function signsPossible(residues: number[]) {
 	);
 }
 
-// The lower exponents an identity of k-th powers also satisfies.
-export function alsoExponents(left: bigint[], right: bigint[], exponent: number): AlsoExponent[] {
+// The signs a contributor gave, as the signed terms of both sides, in any order.
+export type GivenSigns = { left: bigint[]; right: bigint[] };
+
+// A line that gives the signs of its terms: a negative term is written in
+// brackets, (-16)^6 or (−16)^k. Returns the line with every term made positive
+// and the signed terms, or null when the line gives no signs. resolveSignedLine
+// then decides which powers hold as written and which only with the signs.
+export function splitSignedLine(line: string): { line: string; signs: GivenSigns } | null {
+	const negative = /\(\s*[-−]\s*(\d+)\s*\)/g;
+	if (!negative.test(line)) return null;
+	const plain = line.replace(negative, '$1');
+	const sides = line
+		.replace(/^\s*\((?!\s*[-−])[^)]*\)/, '')
+		.split('=')
+		.map((side) =>
+			side
+				.replace(/\^\s*(\d+|k|\([^)]*\))|[⁰¹²³⁴⁵⁶⁷⁸⁹ᵏ]+/g, '')
+				.split('+')
+				.map((term) => term.trim())
+		);
+	if (sides.length !== 2) return null;
+	const read = sides.map((side) =>
+		side.map((term) => {
+			const match = term.match(/^(?:\(\s*([-−])\s*(\d+)\s*\)|(\d+))$/);
+			if (!match) return null;
+			return match[3] !== undefined ? BigInt(match[3]) : -BigInt(match[2]);
+		})
+	);
+	if (read.some((side) => side.some((term) => term === null))) return null;
+	const [left, right] = read as bigint[][];
+	return { line: plain, signs: { left, right } };
+}
+
+// What a line with signs stands for. The powers that hold for the terms made
+// positive are the plain ones, and the largest of them is the power the line is
+// stored under; the odd powers that hold with exactly the given signs, below or
+// above it, are the signed ones (alsoExponents). Written as
+//   7^5 + 7^5 + 14^5 + 14^5 = (-1)^5 + 2^5 + 4^5 + 10^5 + 12^5 + 15^5
+// the line is stored under k = 4 as ((k=2,4; ±1,3,5), 4, 6). When no power of
+// 2 or more holds for the positive terms, the negative terms are moved to the
+// other side instead, and the line is an ordinary one. A string says what is
+// wrong.
+export function resolveSignedLine(
+	signs: GivenSigns,
+	written: number
+): { line: string; signs: GivenSigns | null; exponent: number } | string {
+	const holds = (left: bigint[], right: bigint[], power: number) =>
+		powerSum(left, power) === powerSum(right, power);
+	if (!holds(signs.left, signs.right, written))
+		return `The line does not hold for k = ${written} with these signs.`;
+	const left = signs.left.map(absolute);
+	const right = signs.right.map(absolute);
+	const plain: number[] = [];
+	for (let power = 2; power <= 20; power += 1) if (holds(left, right, power)) plain.push(power);
+	const side = (terms: bigint[], power: number) =>
+		terms.map((term) => `${term}^${power}`).join(' + ');
+	if (!plain.length) {
+		// Only odd powers hold: the negative terms go to the other side.
+		const movedLeft = [
+			...signs.left.filter((t) => t > 0n),
+			...signs.right.filter((t) => t < 0n).map(absolute)
+		];
+		const movedRight = [
+			...signs.right.filter((t) => t > 0n),
+			...signs.left.filter((t) => t < 0n).map(absolute)
+		];
+		return {
+			line: `${side(movedLeft, written)} = ${side(movedRight, written)}`,
+			signs: null,
+			exponent: written
+		};
+	}
+	// The line's power is the largest that holds for the positive terms.
+	const exponent = Math.max(...plain);
+	return { line: `${side(left, exponent)} = ${side(right, exponent)}`, signs, exponent };
+}
+
+// The given signs laid on the sides as verified (which may have swapped them):
+// null when the absolute values do not match.
+function placeSigns(a: bigint[], b: bigint[], signs: GivenSigns): GivenSigns | null {
+	const key = (terms: bigint[]) =>
+		terms
+			.map(absolute)
+			.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))
+			.join(',');
+	if (key(a) === key(signs.left) && key(b) === key(signs.right)) return signs;
+	if (key(a) === key(signs.right) && key(b) === key(signs.left))
+		return { left: signs.right, right: signs.left };
+	return null;
+}
+
+// The lower exponents an identity of k-th powers also satisfies. With signs
+// given (splitSignedLine), an odd exponent that does not hold as written is
+// tested with those signs only, however many terms there are, and the odd
+// exponents above k up to 20 are tested with them as well: the signed powers of
+// a line need not lie below its largest plain one.
+export function alsoExponents(
+	left: bigint[],
+	right: bigint[],
+	exponent: number,
+	given: GivenSigns | null = null
+): AlsoExponent[] {
+	const placed = given ? placeSigns(left, right, given) : null;
 	const found: AlsoExponent[] = [];
 	const a = left.map(absolute);
 	const b = right.map(absolute);
@@ -155,14 +297,62 @@ export function alsoExponents(left: bigint[], right: bigint[], exponent: number)
 			found.push({ exponent: j, signed: false });
 			continue;
 		}
-		if (j % 2 === 0 || exponent % 2 === 1 || approximate.length > MAX_SIGNED_TERMS) continue;
+		if (placed) {
+			if (j % 2 === 1 && powerSum(placed.left, j) === powerSum(placed.right, j))
+				found.push({ exponent: j, signed: true });
+			continue;
+		}
+		if (j % 2 === 0 || exponent % 2 === 1) continue;
+		if (approximate.length > MAX_SIGNED_TERMS) continue;
 		const powers = approximate.map((term) => term ** j);
 		const total = powers.reduce((left, right) => left + right, 0);
 		if (Math.max(...powers) > total * 0.500001) continue;
 		if (!signsPossible([...powersA, ...powersB])) continue;
 		if (signedForm(a, b, j)) found.push({ exponent: j, signed: true });
 	}
-	return found;
+	if (placed) {
+		for (let j = exponent + 1; j <= 20; j += 1) {
+			if (j % 2 === 1 && powerSum(placed.left, j) === powerSum(placed.right, j))
+				found.push({ exponent: j, signed: true });
+		}
+		return found;
+	}
+	const signed = found.filter((entry) => entry.signed).map((entry) => entry.exponent);
+	const kept = sharedExponents(a, b, signed);
+	const result = found.filter((entry) => !entry.signed || kept.includes(entry.exponent));
+	// The choice of signs found below k serves the odd powers above it as well,
+	// up to 20: one sum each, no search.
+	const choice = kept.length ? sharedSigns(a, b, kept) : null;
+	if (choice) {
+		for (let j = exponent + 1; j <= 20; j += 2 - (j % 2)) {
+			if (j % 2 === 1 && powerSum(choice.left, j) === powerSum(choice.right, j))
+				result.push({ exponent: j, signed: true });
+		}
+	}
+	return result;
+}
+
+// A line of positive terms written in one power, moved to the largest power up
+// to 20 it holds for: 23^4 + … = 22^4 + … becomes 23^6 + … = 22^6 + … when the
+// sixth powers agree as well. Returns null when there is nothing to move: the
+// line is not of that form, or no higher power holds.
+export function liftLine(line: string): { line: string; from: number; to: number } | null {
+	const sides = line.split('=');
+	if (sides.length !== 2) return null;
+	const read = sides.map((side) =>
+		side.split('+').map((term) => term.trim().match(/^(\d+)\s*\^\s*(\d+)$/))
+	);
+	if (read.some((side) => !side.length || side.some((match) => !match))) return null;
+	const matches = read.flat() as RegExpMatchArray[];
+	const from = Number(matches[0][2]);
+	if (matches.some((match) => Number(match[2]) !== from)) return null;
+	const [left, right] = read.map((side) => side.map((match) => BigInt(match![1])));
+	let to = from;
+	for (let power = from + 1; power <= 20; power += 1)
+		if (powerSum(left, power) === powerSum(right, power)) to = power;
+	if (to === from) return null;
+	const write = (terms: bigint[]) => terms.map((term) => `${term}^${to}`).join(' + ');
+	return { line: `${write(left)} = ${write(right)}`, from, to };
 }
 
 export function alsoToken({ exponent, signed }: AlsoExponent) {
@@ -186,7 +376,7 @@ export function isAlsoToken(token: string) {
 	return /^([1-9]|1\d)s?$/.test(token);
 }
 
-// "k = 2" or "k = 1 (±)".
+// "k = 2", or "k = ±1" for an exponent that holds only with signs.
 export function formatAlso({ exponent, signed }: AlsoExponent) {
-	return `k = ${exponent}${signed ? ' (±)' : ''}`;
+	return `k = ${signed ? '±' : ''}${exponent}`;
 }

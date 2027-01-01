@@ -1,6 +1,6 @@
 import { parseAndVerify, type ParsedEquation } from './equations';
 import { shapeOf } from './auto-category';
-import { alsoExponents, alsoToken } from '$lib/multigrade';
+import { alsoExponents, alsoToken, type GivenSigns } from '$lib/multigrade';
 import {
 	cappedShape,
 	tableAccepts,
@@ -26,7 +26,8 @@ export type MultigradeMatch = {
 // no multigrade at all, so that what the categories said about it stands.
 export function matchMultigrade(
 	line: string,
-	edges: CategoryEdges
+	edges: CategoryEdges,
+	signs: GivenSigns | null = null
 ): { match: MultigradeMatch } | { reason: string | null } {
 	const shape = shapeOf(line);
 	if (!shape || shape.exponents.size > 1) return { reason: null };
@@ -50,9 +51,11 @@ export function matchMultigrade(
 	} catch (error) {
 		return { reason: error instanceof Error ? error.message : null };
 	}
-	const also = alsoExponents(verified.left, verified.right, exponent);
-	const powers = [...also.map((entry) => entry.exponent), exponent];
+	const also = alsoExponents(verified.left, verified.right, exponent, signs);
+	const powers = [...also.map((entry) => entry.exponent), exponent].sort((a, b) => a - b);
 	if (powers.filter((power) => power > 1).length < 2) return { reason: null };
+	// The limits are those of a solution for all these powers without signs:
+	// a signed solution takes exactly the numbers of terms a plain one does.
 	if (tooPlentiful(powers, verified.left.length, verified.right.length)) {
 		return {
 			reason: `No category on the site has these numbers of terms, and multigrades for k = ${powers.join(', ')} with ${verified.left.length} against ${verified.right.length} terms are too plentiful for the Multigrade page to list.`
@@ -63,7 +66,10 @@ export function matchMultigrade(
 			reason: `No category on the site has these numbers of terms, and as a multigrade for k = ${powers.join(', ')} it has more terms than the Multigrade page takes.`
 		};
 	}
-	const exponents = `,${[...also.map(alsoToken), exponent].join(',')},`;
+	const exponents = `,${[...also, { exponent, signed: false }]
+		.sort((a, b) => a.exponent - b.exponent)
+		.map(alsoToken)
+		.join(',')},`;
 	const largest = [...verified.left, ...verified.right].reduce((a, b) => (a > b ? a : b));
 	const capped = cappedShape(exponents, verified.left.length, verified.right.length, largest);
 	if (capped) return { reason: capped };
