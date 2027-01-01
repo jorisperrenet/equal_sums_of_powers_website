@@ -56,6 +56,11 @@ export function closedCategory(categoryId: string): string | null {
 // with all terms below 10^7 are listed (migration 0018). Its cap is 10^7
 // (migration 0017), and the two larger solutions stored before it stay.
 //
+// (5, 1, 5) has Sastry's family; all its members below 10^10, the cap, are
+// listed (migrations 0059 and 0062).
+// (5, 2, 4) likewise has the families of Sastry and Tomita: members below 10^7,
+// its cap, are listed (migration 0061).
+//
 // The power-16 categories below have no family, but their solutions are too
 // plentiful to list in full: a lattice search of December 2026 found thousands
 // in each, and the count roughly quadruples for every 5 added to the largest
@@ -67,6 +72,8 @@ export const TERM_CAPS: Record<string, TermCap> = {
 	'9-6-6': { cap: 10n ** 12n, reason: 'family' },
 	'9-5-7': { cap: 10n ** 12n, reason: 'family' },
 	'6-3-3': { cap: 10n ** 7n, reason: 'family' },
+	'5-1-5': { cap: 10n ** 10n, reason: 'family' },
+	'5-2-4': { cap: 10n ** 7n, reason: 'family' },
 	'16-14-14': { cap: 100n, reason: 'plentiful' },
 	'16-14-15': { cap: 70n, reason: 'plentiful' },
 	'16-14-16': { cap: 70n, reason: 'plentiful' },

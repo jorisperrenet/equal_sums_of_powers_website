@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
 	balancedTotal,
+	cappedShape,
 	categoryEdges,
 	extraTerms,
 	gridRows,
+	possibleShape,
+	possibleSignedShape,
 	shapeAllowed,
 	tableAccepts,
 	tooPlentiful
@@ -91,7 +94,9 @@ describe('gridRows', () => {
 	it('follows the curve of the largest power picked, from a against a', () => {
 		// k = 2, 6: 2 more terms.
 		const rows = gridRows(edges, [2, 6]);
-		expect(rows.get(1)).toEqual([1, 13]);
+		// Two powers need 2 terms on the shorter side and 3 on the longer.
+		expect(rows.has(1)).toBe(false);
+		expect(rows.get(2)).toEqual([3, 10]);
 		expect(rows.get(3)).toEqual([3, 8]);
 		expect(rows.get(4)).toEqual([4, 6]);
 		expect(rows.get(5)).toEqual([5, 5]);
@@ -101,17 +106,29 @@ describe('gridRows', () => {
 	it('widens with every power picked', () => {
 		// k = 1, 2, 4, 6: 0.7 * (4 + 0.6 * 2) rounded up, 4 more terms.
 		const rows = gridRows(edges, [1, 2, 4, 6]);
-		expect(rows.get(1)).toEqual([1, 15]);
+		// Four powers need 4 terms on the shorter side and 5 on the longer.
+		expect(rows.has(3)).toBe(false);
+		expect(rows.get(4)).toEqual([5, 8]);
 		expect(rows.get(5)).toEqual([5, 7]);
 		expect(rows.has(6)).toBe(false);
 	});
 
 	it('gives one power the rows of its categories', () => {
 		expect([...gridRows(edges, [1, 6])]).toEqual([
-			[1, [5, 6]],
 			[2, [4, 5]],
 			[3, [3, 4]]
 		]);
+	});
+});
+
+describe('possibleShape', () => {
+	it('needs m terms on the shorter side and m + 1 on the longer', () => {
+		expect(possibleShape(2, 2, 3)).toBe(true);
+		expect(possibleShape(2, 1, 5)).toBe(false);
+		expect(possibleShape(2, 2, 2)).toBe(false);
+		expect(possibleShape(3, 3, 3)).toBe(false);
+		expect(possibleShape(3, 3, 4)).toBe(true);
+		expect(possibleShape(8, 4, 20)).toBe(false);
 	});
 });
 
@@ -126,6 +143,8 @@ describe('third powers', () => {
 		expect(shapeAllowed(edges, [2, 3], 1, 5)).toBe(false);
 		expect(shapeAllowed(edges, [2, 3], 2, 2)).toBe(false);
 		expect([...gridRows(edges, [2, 3])]).toEqual([[2, [3, 4]]]);
+		// Three powers need 3 terms on the shorter side.
+		expect([...gridRows(edges, [1, 2, 3])]).toEqual([]);
 	});
 });
 
@@ -134,13 +153,16 @@ describe('tableAccepts', () => {
 		expect(tableAccepts(edges, [2, 3], 2, 3)).toBe(true);
 		expect(tableAccepts(edges, [1, 3], 2, 3)).toBe(false);
 		// Fourth powers are taken too, along the curve of their categories (1, 3)
-		// and (1, 4); 3 against 3 for k = 2, 4 has too many solutions.
+		// and (1, 4); 3 against 3 for k = 2, 4 is taken below its cap.
 		const fourth = categoryEdges([
 			{ exponent: 4, left_count: 1, right_count: 3 },
 			{ exponent: 4, left_count: 1, right_count: 4 }
 		]);
 		expect(tableAccepts(fourth, [2, 4], 2, 3)).toBe(true);
-		expect(tableAccepts(fourth, [2, 4], 3, 3)).toBe(false);
+		expect(tableAccepts(fourth, [2, 4], 3, 3)).toBe(true);
+		expect(cappedShape(',2,4,', 3, 3, 50n)).toContain('below 50');
+		expect(cappedShape(',1s,2,4,', 3, 3, 49n)).toBeNull();
+		expect(cappedShape(',1s,2,4,', 3, 3, 50n)).toContain('below 50');
 		expect(tableAccepts(fourth, [2, 4], 3, 4)).toBe(true);
 		expect(tableAccepts(fourth, [1, 2, 3, 4], 5, 5)).toBe(false);
 		expect(tableAccepts(edges, [3, 6], 3, 7)).toBe(true);
@@ -156,7 +178,35 @@ describe('term caps of shapes', () => {
 		expect(cappedShape(',1s,2,3s,4,6,', 5, 5, 200n)).toContain('below 200');
 		expect(cappedShape(',1,2,4,6,', 5, 5, 10n ** 9n)).toBeNull();
 		expect(cappedShape(',1s,2,3s,4,6,', 5, 6, 10n ** 9n)).toBeNull();
-		expect(capsOfSelection([2, 6], 5, 5)).toHaveLength(1);
-		expect(capsOfSelection([1, 6], 5, 5)).toHaveLength(0);
+		// A cap reaches every part of its powers and every set of more powers;
+		// the one on exactly the powers counts first, else the nearest.
+		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5, true)).toHaveLength(1);
+		expect(capsOfSelection([2, 4, 6], 5, 5)).toHaveLength(1);
+		expect(capsOfSelection([1, 3, 7], 6, 6).map((entry) => entry.cap)).toEqual([1000n]);
+		// Plain members of a family fill the signed cells too.
+		expect(capsOfSelection([1, 3, 5, 7], 6, 6, true)).toHaveLength(1);
+		// A plain solution holds with signs too (all +): a signed cap reaches it.
+		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5).map((entry) => entry.cap)).toEqual([200n]);
+		// Solutions for more powers than a cap's are limited by it.
+		expect(capsOfSelection([1, 2, 4], 3, 3, true).map((entry) => entry.cap)).toEqual([50n]);
+		expect(capsOfSelection([2, 4, 6], 4, 4).map((entry) => entry.cap)).toEqual([50n]);
+		expect(capsOfSelection([1, 2, 4], 4, 4).map((entry) => entry.cap)).toEqual([100n]);
+		expect(capsOfSelection([2, 4], 4, 4).map((entry) => entry.cap)).toEqual([50n]);
+		expect(capsOfSelection([1, 3], 5, 5).map((entry) => entry.cap)).toEqual([300n]);
+		expect(cappedShape(',1,2,4,', 4, 4, 60n)).toBeNull();
+		expect(cappedShape(',1,3,7,', 6, 6, 1000n)).toContain('below 1,000');
+		expect(cappedShape(',1s,3,7,', 6, 6, 1000n)).toContain('below 1,000');
+		expect(cappedShape(',1,2,3,4,6,', 5, 5, 10n ** 9n)).toContain('below 200');
+	});
+});
+
+describe('possibleSignedShape', () => {
+	it('follows the bounds with signs', () => {
+		// ((k=2; ±1,3,5), 3, 4) of Chen Shuwen: 7 = 2 * 3 + 1 terms.
+		expect(possibleSignedShape([1, 2, 3, 5], 3, 4)).toBe(true);
+		expect(possibleSignedShape([1, 2, 3, 5], 3, 3)).toBe(false);
+		// ((k=2,4; ±1,3,5), 4, 6): below 5 against 6, allowed with signs.
+		expect(possibleSignedShape([1, 2, 3, 4, 5], 4, 6)).toBe(true);
+		expect(possibleSignedShape([2, 4, 6], 2, 4)).toBe(false);
 	});
 });

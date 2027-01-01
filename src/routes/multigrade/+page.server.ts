@@ -4,8 +4,17 @@ import { createQueryCache } from '$lib/server/cache';
 import { contributorNames } from '$lib/server/contributors';
 import { loadPowers, powerPath } from '$lib/server/power-version';
 import { multigradeEquationTex } from '$lib/category-tex';
-import { parseAlso } from '$lib/multigrade';
-import { categoryEdges, gridRows, shapeAllowed, type CategoryEdges } from '$lib/multigrade-limits';
+import { parseAlso, sharedSigns } from '$lib/multigrade';
+import { parseStoredTerms } from '$lib/terms';
+import { writeEntries } from '$lib/signed-powers';
+import {
+	categoryEdges,
+	gridRows,
+	possibleShape,
+	possibleSignedShape,
+	shapeAllowed,
+	type CategoryEdges
+} from '$lib/multigrade-limits';
 import { indexableSelections, selectionKey } from '$lib/multigrade-selections';
 import {
 	allFamilies,
@@ -27,16 +36,31 @@ const writtenSets = (cell: { sets: Set<string> } | undefined, picked: number[]) 
 	cell && cell.sets.size >= 1 && cell.sets.size <= 3 ? [...cell.sets].sort() : [picked.join(',')];
 const MAX_POWER = 20;
 
+// The formulas of the panel that explains the notation, shown before any power
+// is picked. Typeset once per Worker.
+const tex = (formula: string) => katex.renderToString(formula);
+const NOTATION = {
+	plainLabel: tex('((k=k_1,\\dots,k_m),\\,a,\\,b)'),
+	plainEquation: tex('x_1^k+\\cdots+x_a^k=y_1^k+\\cdots+y_b^k,\\quad k=k_1,\\dots,k_m'),
+	signedLabel: tex('((k=2,4;\\,\\pm 1,3,5),\\,4,\\,6)'),
+	signedEquation: tex('7^k+7^k+14^k+14^k=(-1)^k+2^k+4^k+10^k+12^k+15^k,\\quad k=1,\\dots,5'),
+	aLeB: tex('a\\le b'),
+	fewest: tex('m'),
+	fewestLonger: tex('m+1')
+};
+
 // One group of solutions that share their largest power, their numbers of
 // terms and the powers they hold for.
-// `written` is the list of powers as it is typeset: a power that holds only
-// with signs on some terms is written ±j, so k = ±1, 2, 4, 6 is told apart
-// from k = 1, 2, 4, 6.
+// `written` is the list of powers as it is typeset: the powers that hold only
+// with signs on some terms come last under one ± (signed-powers.ts), so
+// k = 2, 4, 6; ±1 is told apart from k = 1, 2, 4, 6.
 type Group = {
 	top: number;
 	a: number;
 	b: number;
 	powers: number[];
+	// All its powers, signed ones too.
+	own: number[];
 	written: string;
 	// The list of powers as stored, which the index is searched by.
 	also: string;
@@ -70,9 +94,35 @@ function pickedPowers(value: string | null) {
 	return [...new Set(powers)].sort((left, right) => left - right);
 }
 
+// The terms written with their signs, (\pm x_1)^k, for a pick with signs allowed.
+function signedTex(tex: string) {
+	return tex.replace(/([xy])_\{([^}]+)\}\^\{k\}/g, '(\\pm $1_{$2})^{k}');
+}
+
+// The one choice of signs under which a row's signed powers hold, as the
+// multigrade table stores it, for a row that has none stored: at most 10 terms,
+// as when the powers were found.
+function foundSigns(row: Row): string | null {
+	const signedPowers = parseAlso(row.also)
+		.filter((entry) => entry.signed)
+		.map((entry) => entry.exponent);
+	if (!signedPowers.length) return null;
+	const choice = sharedSigns(
+		parseStoredTerms(row.left_terms),
+		parseStoredTerms(row.right_terms),
+		signedPowers
+	);
+	return choice ? JSON.stringify([choice.left.map(String), choice.right.map(String)]) : null;
+}
+
 export const load: PageServerLoad = async ({ platform, url }) => {
 	const db = platform?.env.DB;
 	const picked = pickedPowers(url.searchParams.get('k'));
+	// ?signed=1 lets the terms carry signs: a solution is listed when the
+	// picked odd powers hold with one choice of signs (the even ones hold
+	// either way). It is a view, never a page of its own.
+	const signed = url.searchParams.get('signed') === '1';
+	const withSigns = (tex: string) => (signed ? signedTex(tex) : tex);
 	const shapeMatch = (url.searchParams.get('shape') ?? '').match(/^(\d{1,2}),(\d{1,2})$/);
 	const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
 	// ?order=largest lists the rows from the largest term down: the same index
@@ -81,6 +131,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const direction = largestFirst ? 'DESC' : 'ASC';
 	const empty = {
 		picked,
+		signed,
 		shape: null as [number, number] | null,
 		parameterizations: [] as Family[],
 		gridGrades: {} as Record<string, Grade>,
@@ -92,6 +143,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		}[],
 		// The typeset equation for the picked powers and the selected shape.
 		readout: '',
+		notation: picked.length ? null : NOTATION,
 		heading: '',
 		columns: [] as number[],
 		rows: [] as (Row & {
@@ -152,24 +204,26 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		b,
 		count,
 		also,
-		// A pick of a power finds the solutions that hold for it as written. One
-		// that holds for it only with signs is another system, ((k=±1,2,4,6), 4, 4)
-		// and not ((k=1,2,4,6), 4, 4): it is listed under its other powers, with
-		// the signed one named in its row.
+		// A pick of a power finds the solutions that hold for it as written; with
+		// signs allowed, also those that hold for it with their one choice of signs.
 		powers: [
 			...new Set([
 				...parseAlso(also)
-					.filter((entry) => !entry.signed)
+					.filter((entry) => signed || !entry.signed)
 					.map((entry) => entry.exponent),
 				top
 			])
 		],
-		written: [
-			...parseAlso(also)
-				.filter((entry) => entry.exponent !== top)
-				.map((entry) => `${entry.signed ? '\\pm' : ''}${entry.exponent}`),
-			top
-		].join(',')
+		// Every power of the group, signed ones too: its own system, whose limits
+		// are those of the same powers without signs.
+		own: [...new Set([...parseAlso(also).map((entry) => entry.exponent), top])],
+		written: writeEntries(
+			[
+				...parseAlso(also).filter((entry) => entry.exponent !== top),
+				{ exponent: top, signed: false }
+			],
+			'tex'
+		)
 	}));
 
 	const holds = (group: Group, wanted: number[]) =>
@@ -206,9 +260,9 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			if (shapeAllowed(edges, picked, a, b)) continue;
 			let open = false;
 			for (const group of entry.groups) {
-				if (!edgesOf.has(group.top)) edgesOf.set(group.top, await edgesFor(group.top));
-				const own = [...parseAlso(group.also).map((power) => power.exponent), group.top];
-				if (shapeAllowed(edgesOf.get(group.top)!, own, a, b)) {
+				const largest = Math.max(...group.own);
+				if (!edgesOf.has(largest)) edgesOf.set(largest, await edgesFor(largest));
+				if (shapeAllowed(edgesOf.get(largest)!, group.own, a, b)) {
 					open = true;
 					break;
 				}
@@ -239,13 +293,14 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		picked.length >= 2
 			? (await researchCached('parameterization-steps', () => loadStepRows(db))).shapes
 			: [];
-	const gridGrades = gradesForPowers(familyShapes, picked);
-	// A pick that no solution and no family holds for gets the page without the
-	// grid of numbers of terms: most of the million possible picks are like that,
-	// a crawler may ask for any of them, and the grid is the costly part.
+	const gridGrades = gradesForPowers(familyShapes, picked, signed);
+	// A pick that no solution and no family holds for still gets the grid: it
+	// shows which numbers of terms take a submission. The cells come from the
+	// category edges and the groups above, so the grid reads nothing more; only
+	// the list of families is left out for such a pick.
 	const nothing = picked.length > 0 && !matching.length && !Object.keys(gridGrades).length;
-	if (picked.length >= 2 && !nothing) {
-		for (const [a, [from, to]] of gridRows(edges, picked)) {
+	if (picked.length >= 2) {
+		for (const [a, [from, to]] of gridRows(edges, picked, signed)) {
 			for (let b = from; b <= to; b += 1) {
 				if (shapeAllowed(edges, picked, a, b)) put(a, b, true);
 			}
@@ -254,8 +309,13 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 			const [a, b] = key.split(',').map(Number);
 			if (!cellsOf.get(a)?.has(b)) put(a, b, shapeAllowed(edges, picked, a, b));
 		}
+		// A family whose positive solutions hold for all the picked powers cannot
+		// have fewer terms than possibleShape allows; one that reaches such a shape
+		// only with terms that cancel or change sign gets no cell.
 		for (const key of Object.keys(gridGrades)) {
 			const [a, b] = key.split(',').map(Number);
+			if (signed ? !possibleSignedShape(picked, a, b) : !possibleShape(picked.length, a, b))
+				continue;
 			if (!cellsOf.get(a)?.has(b)) put(a, b, shapeAllowed(edges, picked, a, b));
 		}
 	}
@@ -299,7 +359,11 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const conditions = [
 		// The lead power too: the index also has a row for a power that holds
 		// only with signs.
-		...picked.map((power) => `powers LIKE '%,${power},%'`),
+		...picked.map((power) =>
+			signed && power % 2 === 1
+				? `(powers LIKE '%,${power},%' OR powers LIKE '%,${power}s,%')`
+				: `powers LIKE '%,${power},%'`
+		),
 		...(shape ? [`left_count = ${shape[0]}`, `right_count = ${shape[1]}`] : [])
 	];
 	// The groups of the pick are known from the counts, each with its numbers of
@@ -351,7 +415,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// are empty, and a crawler may ask for any of them.
 	const loadRows = () =>
 		cached(
-			`multigrade-rows:${picked.join('.')}:${shape?.join('.') ?? ''}:${largestFirst ? 'largest:' : ''}${page}`,
+			`multigrade-rows:${signed ? 'signed:' : ''}${picked.join('.')}:${shape?.join('.') ?? ''}:${largestFirst ? 'largest:' : ''}${page}`,
 			async () => {
 				const listed = (await listRows()).results;
 				// The rows themselves, by id, from the store each one lives in. Their
@@ -419,7 +483,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	const resources = !ownIds.length
 		? ({} as Record<string, RowReference[]>)
 		: await cached(
-				`multigrade-references:${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
+				`multigrade-references:${signed ? 'signed:' : ''}${picked.join('.')}:${shape?.join('.') ?? ''}:${page}`,
 				async () => {
 					const byRow: Record<string, RowReference[]> = {};
 					const all = await createQueryCache(
@@ -454,6 +518,7 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 	// alone or with one of its shapes. There are a hundred or so of these, and the
 	// sitemap lists them. Every other combination, a million of them, is a view.
 	const indexable =
+		!signed &&
 		picked.length >= 2 &&
 		page === 1 &&
 		!largestFirst &&
@@ -470,10 +535,15 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		parameterizations:
 			picked.length >= 2 && !nothing
 				? await researchCached(
-						`parameterizations/${picked.join('.')}:${shape?.join('.') ?? ''}`,
+						`parameterizations/${signed ? 'signed:' : ''}${picked.join('.')}:${shape?.join('.') ?? ''}`,
 						() =>
-							familiesForPowers(db, picked, shape, familyShapes, () =>
-								researchCached('parameterizations/all', () => allFamilies(db, false))
+							familiesForPowers(
+								db,
+								picked,
+								shape,
+								familyShapes,
+								() => researchCached('parameterizations/all', () => allFamilies(db, false)),
+								signed
 							)
 					)
 				: [],
@@ -481,12 +551,15 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 		powers,
 		counts,
 		grid,
+		notation: picked.length ? null : NOTATION,
 		readout:
 			picked.length >= 2
 				? katex.renderToString(
-						multigradeEquationTex(
-							shape,
-							writtenSets(shape ? perShape.get(shape.join(',')) : undefined, picked)
+						withSigns(
+							multigradeEquationTex(
+								shape,
+								writtenSets(shape ? perShape.get(shape.join(',')) : undefined, picked)
+							)
 						)
 					)
 				: '',
@@ -498,13 +571,16 @@ export const load: PageServerLoad = async ({ platform, url }) => {
 				? (() => {
 						const powers = picked.join(',');
 						const label = shape ? `((k=${powers}),\\,${shape[0]},\\,${shape[1]})` : `(k=${powers})`;
-						const equation = multigradeEquationTex(shape, [picked.join(',')]).split(',\\quad ')[0];
+						const equation = withSigns(
+							multigradeEquationTex(shape, [picked.join(',')]).split(',\\quad ')[0]
+						);
 						return katex.renderToString(`${label}\\quad ${equation}`);
 					})()
 				: '',
 		columns,
 		rows: rows.map((row) => ({
 			...row,
+			signed_terms: row.signed_terms ?? foundSigns(row),
 			path: row.category_id ? `${powerPath(row.exponent)}${row.category_id}/` : null,
 			resources: resources[row.id] ?? []
 		})),

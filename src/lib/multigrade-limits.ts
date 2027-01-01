@@ -30,6 +30,8 @@
 //   * Some systems of powers have so many solutions in their largest shapes that
 //     listing them says nothing: a search to a modest bound finds thousands.
 //     Those shapes are refused (TOO_PLENTIFUL below), with or without k = 1.
+//     k = 2, 4 with 3 against 3 terms was one of them until 2 January 2027; it
+//     takes solutions below a cap instead (SHAPE_TERM_CAPS, migration 0064).
 
 export const MAX_TERMS = 60;
 // The weight of the further powers, the factor between one and the next, and
@@ -63,7 +65,6 @@ export const SMALL_POWER_TERMS: Record<number, Record<number, [number, number]>>
 // triples a, b, a + b with the same a^2 + ab + b^2 give one, so they grow without
 // end. The solutions stored in a refused shape before stay listed.
 const TOO_PLENTIFUL: Record<string, (a: number, b: number) => boolean> = {
-	'2,4': (a, b) => a === 3 && b === 3,
 	'2,6': (a, b) => a + b === 8 || a + b === 9,
 	'3,5': (a, b) => (a === 4 && b === 4) || a + b === 9,
 	'2,4,6': (a, b) => (a === b && (a === 4 || a === 5)) || (a + b >= 11 && a + b <= 13)
@@ -81,22 +82,95 @@ export function tooPlentiful(powers: number[], a: number, b: number) {
 
 // Shapes that take new solutions only below a largest term, by the powers in
 // stored form ("1s" for a power that holds only with signs) and the numbers of
-// terms. k = ±1, 2, ±3, 4, 6 with 5 against 5 terms has a parametric family since
+// terms. k = 2, 4, 6; ±1, 3 with 5 against 5 terms has a parametric family since
 // December 2026 (migration 0014), which gives as many solutions as one cares to
 // compute; those it gives with all terms below 50,000 are listed (migration
 // 0015), beside the solutions with all terms up to 200 stored before. The larger
 // solutions stored stay.
+//
+// The shapes after it have parametric families too, those of the research pages:
+// the members a search of 2 January 2027 found below each cap are listed
+// (migrations 0057 and 0058), and the shape takes new solutions only below it.
 export const SHAPE_TERM_CAPS: { exponents: string; a: number; b: number; cap: bigint }[] = [
-	{ exponents: '1s,2,3s,4,6', a: 5, b: 5, cap: 200n }
+	{ exponents: '1s,2,3s,4,6', a: 5, b: 5, cap: 200n },
+	{ exponents: '1s,2,3s,4,5s', a: 4, b: 6, cap: 1000n },
+	{ exponents: '1s,2,3s,5s', a: 4, b: 4, cap: 200n },
+	{ exponents: '1s,2,4', a: 2, b: 3, cap: 1000n },
+	{ exponents: '1s,2,4', a: 3, b: 4, cap: 1000n },
+	{ exponents: '1s,2,4', a: 4, b: 4, cap: 100n },
+	{ exponents: '1s,3s,4', a: 3, b: 3, cap: 10n ** 15n },
+	{ exponents: '1s,3s,4', a: 4, b: 4, cap: 10n ** 12n },
+	// And these, from the search of all families of 2 January 2027 (migration 0058).
+	{ exponents: '1s,2,3s,5s', a: 5, b: 5, cap: 1000n },
+	{ exponents: '1s,2,4,6,8', a: 7, b: 7, cap: 1000n },
+	{ exponents: '1,3,5', a: 5, b: 5, cap: 300n },
+	{ exponents: '1,2,3,4,5,6,7,8', a: 9, b: 9, cap: 1000n },
+	{ exponents: '1,2,3,5', a: 5, b: 5, cap: 1000n },
+	{ exponents: '1,2,4', a: 3, b: 4, cap: 1000n },
+	{ exponents: '1s,2,3s,4,6', a: 6, b: 6, cap: 1000n },
+	{ exponents: '1s,2,3s,4,5s', a: 5, b: 6, cap: 60n },
+	{ exponents: '1,2,4,6,8', a: 7, b: 7, cap: 1000n },
+	{ exponents: '1,2,4', a: 4, b: 4, cap: 100n },
+	{ exponents: '2,4', a: 4, b: 4, cap: 50n },
+	{ exponents: '1,3,5', a: 3, b: 5, cap: 1000n },
+	{ exponents: '1,2,3,4,5', a: 5, b: 6, cap: 300n },
+	{ exponents: '2,4', a: 2, b: 3, cap: 10n ** 6n },
+	// And these, chosen later that day (migration 0059).
+	{ exponents: '1,3,5,7', a: 5, b: 5, cap: 3000n },
+	{ exponents: '1,3,5,7', a: 6, b: 6, cap: 1000n },
+	{ exponents: '1,3,5,7', a: 7, b: 7, cap: 1000n },
+	{ exponents: '1,3,5,7', a: 5, b: 7, cap: 3000n },
+	{ exponents: '1,3,5,7', a: 6, b: 8, cap: 1000n },
+	{ exponents: '1,3,5,7', a: 4, b: 6, cap: 10000n },
+	{ exponents: '1,3,5', a: 4, b: 6, cap: 500n },
+	{ exponents: '1,3,5,7,9,11', a: 12, b: 12, cap: 3000n },
+	{ exponents: '1,3,5,7,9', a: 10, b: 10, cap: 200000n },
+	{ exponents: '1,3,5,7,9', a: 9, b: 11, cap: 10n ** 6n },
+	{ exponents: '1s,2,5s', a: 4, b: 4, cap: 10n ** 6n },
+	// And this one (migration 0063).
+	{ exponents: '1,3,4', a: 4, b: 4, cap: 10n ** 10n },
+	// Reopened with a cap instead of refused (migration 0064): all its solutions
+	// below 50, from an exhaustive search, are listed, with and without ±1.
+	// The cap reaches the signed shape with ±1 too (capFor).
+	{ exponents: '2,4', a: 3, b: 3, cap: 50n }
 ];
 
 // The cap of a shape, or undefined. `exponents` is the stored form with or
 // without its outer commas.
+// Whether every power of `small` holds for solutions with the powers of
+// `large`: a plain power needs it plain, a signed one takes it either way.
+function within(small: string[], large: string[]) {
+	return small.every((token) =>
+		token.endsWith('s')
+			? large.includes(token) || large.includes(token.slice(0, -1))
+			: large.includes(token)
+	);
+}
+
+// The cap that counts for solutions with the powers `tokens` and these numbers
+// of terms, or undefined. A cap reaches two ways: down to a part of its powers,
+// since the family behind it gives infinitely many solutions there too, and up
+// to more powers, since such solutions are solutions for the capped powers. The
+// cap on exactly these powers counts first, else the one on the nearest set of
+// powers (the largest cap when several are as near).
+function capFor(tokens: string[], a: number, b: number) {
+	let best: (typeof SHAPE_TERM_CAPS)[number] | undefined;
+	let bestDistance = Infinity;
+	for (const entry of SHAPE_TERM_CAPS) {
+		if (entry.a !== a || entry.b !== b) continue;
+		const powers = entry.exponents.split(',');
+		if (!within(tokens, powers) && !within(powers, tokens)) continue;
+		const distance = Math.abs(powers.length - tokens.length);
+		if (distance < bestDistance || (distance === bestDistance && best && entry.cap > best.cap)) {
+			best = entry;
+			bestDistance = distance;
+		}
+	}
+	return best;
+}
+
 export function shapeTermCap(exponents: string, a: number, b: number) {
-	const powers = exponents.replace(/^,|,$/g, '');
-	return SHAPE_TERM_CAPS.find(
-		(entry) => entry.exponents === powers && entry.a === a && entry.b === b
-	)?.cap;
+	return capFor(exponents.replace(/^,|,$/g, '').split(','), a, b)?.cap;
 }
 
 // What a multigrade whose largest term is `largest` is told when its shape has a
@@ -107,17 +181,13 @@ export function cappedShape(exponents: string, a: number, b: number, largest: bi
 	return `Multigrades for these powers with ${a} against ${b} terms are taken only with all terms below ${cap.toLocaleString('en-US')}: a parametric family gives infinitely many larger ones.`;
 }
 
-// The caps that apply to a selection of the Multigrade page: the shapes with
-// these numbers of terms whose powers that hold as written include every picked
-// power.
-export function capsOfSelection(picked: number[], a: number, b: number) {
-	return SHAPE_TERM_CAPS.filter((entry) => {
-		const plain = entry.exponents
-			.split(',')
-			.filter((token) => !token.endsWith('s'))
-			.map(Number);
-		return entry.a === a && entry.b === b && picked.every((power) => plain.includes(power));
-	});
+// The cap that counts for a cell of the Multigrade page, as a list of none or
+// one. In the plain view every picked power holds as written; in the signed view
+// an odd one may hold only with signs.
+export function capsOfSelection(picked: number[], a: number, b: number, signed = false) {
+	const tokens = picked.map((power) => (signed && power % 2 ? `${power}s` : `${power}`));
+	const entry = capFor(tokens, a, b);
+	return entry ? [entry] : [];
 }
 
 // Per power and per number of terms a on the shorter side: the fewest and the
@@ -191,10 +261,48 @@ export function shapeAllowed(edges: CategoryEdges, powers: number[], a: number, 
 	return a + b <= termLimit(edges, powers, a);
 }
 
+// Whether a against b terms (a <= b) can hold for m distinct powers at all: a
+// solution in positive terms for m powers has at least m terms on its shorter
+// side and m + 1 on its longer side. The longer side follows from Proposition 24
+// of Melánová, Sturmfels and Winter (arXiv:2106.13981); the research note
+// /research/multigrade-fewest-terms-for-m-powers/ proves both, repeated terms
+// included.
+export function possibleShape(m: number, a: number, b: number) {
+	return a >= m && b >= m + 1;
+}
+
+// The same with signs allowed (the section on terms with signs of that note):
+// the even powers hold for the positive terms, so a solution has at least e
+// against e + 1 terms for e even powers, and moving the negative terms across
+// gives a positive solution for the o odd powers, so a + b >= 2o + 1.
+export function possibleSignedShape(powers: number[], a: number, b: number) {
+	const distinct = [...new Set(powers)];
+	const odd = distinct.filter((power) => power % 2 === 1).length;
+	const even = distinct.length - odd;
+	return a >= even && b >= even + 1 && a + b >= 2 * odd + 1;
+}
+
 // The shapes the picked powers allow, for the grid of the Multigrade page: for
 // each a, the first and last b. The refused shapes lie within these rows;
-// shapeAllowed tells them apart.
-export function gridRows(edges: CategoryEdges, picked: number[]): Map<number, [number, number]> {
+// shapeAllowed tells them apart. Shapes no solution for the picked powers can
+// have are left out.
+export function gridRows(
+	edges: CategoryEdges,
+	picked: number[],
+	signed = false
+): Map<number, [number, number]> {
+	const possible = new Map<number, [number, number]>();
+	const fits = (a: number, b: number) =>
+		signed ? possibleSignedShape(picked, a, b) : possibleShape(new Set(picked).size, a, b);
+	for (const [a, [from, to]] of allowedRows(edges, picked)) {
+		let first = Math.max(from, a);
+		while (first <= to && !fits(a, first)) first += 1;
+		if (first <= to) possible.set(a, [first, to]);
+	}
+	return possible;
+}
+
+function allowedRows(edges: CategoryEdges, picked: number[]): Map<number, [number, number]> {
 	const rows = new Map<number, [number, number]>();
 	const top = Math.max(...picked);
 	const small = SMALL_POWER_TERMS[top];
