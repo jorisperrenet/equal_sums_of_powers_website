@@ -87,6 +87,13 @@ describe('shapeAllowed', () => {
 		expect(tooPlentiful([3, 5], 3, 6)).toBe(true);
 		expect(tooPlentiful([3, 5], 3, 5)).toBe(false);
 		expect(tooPlentiful([1, 2, 3, 5], 4, 4)).toBe(false);
+		// Further diagonals closed too, except shapes capped on exactly the powers.
+		expect(tooPlentiful([2, 6], 6, 7)).toBe(true);
+		expect(tooPlentiful([3, 5], 5, 6)).toBe(true);
+		expect(tooPlentiful([2, 4, 6], 7, 8)).toBe(true);
+		expect(tooPlentiful([1, 3, 5], 4, 6)).toBe(false);
+		expect(tooPlentiful([1, 3, 5], 5, 5)).toBe(false);
+		expect(tooPlentiful([3, 5], 5, 5)).toBe(true);
 	});
 });
 

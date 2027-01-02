@@ -65,9 +65,11 @@ export const SMALL_POWER_TERMS: Record<number, Record<number, [number, number]>>
 // triples a, b, a + b with the same a^2 + ab + b^2 give one, so they grow without
 // end. The solutions stored in a refused shape before stay listed.
 const TOO_PLENTIFUL: Record<string, (a: number, b: number) => boolean> = {
-	'2,6': (a, b) => a + b === 8 || a + b === 9,
-	'3,5': (a, b) => (a === 4 && b === 4) || a + b === 9,
-	'2,4,6': (a, b) => (a === b && (a === 4 || a === 5)) || (a + b >= 11 && a + b <= 13)
+	// Since 2 January 2027 every shape from a number of terms on is refused, not
+	// only the first diagonals: the further ones are as plentiful.
+	'2,6': (a, b) => a + b >= 8,
+	'3,5': (a, b) => (a === 4 && b === 4) || a + b >= 9,
+	'2,4,6': (a, b) => (a === b && (a === 4 || a === 5)) || a + b >= 11
 };
 
 // Whether a against b terms is a refused shape for a solution that holds for
@@ -77,7 +79,17 @@ export function tooPlentiful(powers: number[], a: number, b: number) {
 		.filter((power) => power > 1)
 		.sort((left, right) => left - right)
 		.join(',');
-	return TOO_PLENTIFUL[system]?.(a, b) ?? false;
+	if (!(TOO_PLENTIFUL[system]?.(a, b) ?? false)) return false;
+	// A shape with a cap on exactly these powers stays open below that cap.
+	const exact = [...new Set(powers)].sort((left, right) => left - right).join(',');
+	return !SHAPE_TERM_CAPS.some(
+		(entry) =>
+			entry.a === a &&
+			entry.b === b &&
+			[...new Set(entry.exponents.split(',').map((token) => Number(token.replace('s', ''))))]
+				.sort((left, right) => left - right)
+				.join(',') === exact
+	);
 }
 
 // Shapes that take new solutions only below a largest term, by the powers in
