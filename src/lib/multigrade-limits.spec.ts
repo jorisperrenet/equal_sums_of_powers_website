@@ -178,8 +178,10 @@ describe('term caps of shapes', () => {
 		expect(cappedShape(',1s,2,3s,4,6,', 5, 5, 200n)).toContain('below 200');
 		expect(cappedShape(',1,2,4,6,', 5, 5, 10n ** 9n)).toBeNull();
 		expect(cappedShape(',1s,2,3s,4,6,', 5, 6, 10n ** 9n)).toBeNull();
-		// A cap reaches every part of its powers, signed or not; the one on
-		// exactly the powers counts first, else the nearest.
+		// A cap reaches every part of its powers, signed or not; the most
+		// limiting one counts.
+		// ((k=±1,±3,±5),5,5): 300 of k = 1, 3, 5 before 1,000 and 3,000.
+		expect(capsOfSelection([1, 3, 5], 5, 5, true).map((entry) => entry.cap)).toEqual([300n]);
 		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5, true)).toHaveLength(1);
 		expect(capsOfSelection([2, 4, 6], 5, 5)).toHaveLength(1);
 		expect(capsOfSelection([1, 3, 7], 6, 6).map((entry) => entry.cap)).toEqual([1000n]);

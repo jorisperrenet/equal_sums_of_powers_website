@@ -150,24 +150,13 @@ function within(small: string[], large: string[]) {
 // The cap that counts for solutions with the powers `tokens` and these numbers
 // of terms, or undefined. A cap reaches every part of its powers, and the same
 // powers with some odd ones signed: the family behind it gives infinitely many
-// solutions there too, a plain one holding with all signs +. The
-// cap on exactly these powers counts first, else the one on the nearest set of
-// powers (the largest cap when several are as near).
+// solutions there too, a plain one holding with all signs +. When several reach
+// a cell, the most limiting one counts.
 function capFor(tokens: string[], a: number, b: number) {
 	let best: (typeof SHAPE_TERM_CAPS)[number] | undefined;
-	let bestDistance = Infinity;
 	for (const entry of SHAPE_TERM_CAPS) {
-		if (entry.a !== a || entry.b !== b) continue;
-		const powers = entry.exponents.split(',');
-		if (!within(tokens, powers)) continue;
-		// The cap on exactly these powers, as written, comes before any other.
-		const exact =
-			powers.length === tokens.length && within(powers, tokens) && within(tokens, powers);
-		const distance = exact ? -1 : Math.abs(powers.length - tokens.length);
-		if (distance < bestDistance || (distance === bestDistance && best && entry.cap > best.cap)) {
-			best = entry;
-			bestDistance = distance;
-		}
+		if (entry.a !== a || entry.b !== b || !within(tokens, entry.exponents.split(','))) continue;
+		if (!best || entry.cap < best.cap) best = entry;
 	}
 	return best;
 }
