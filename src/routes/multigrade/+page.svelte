@@ -151,17 +151,10 @@
 	// line on why it is listed when the picked powers alone do not allow that
 	// shape, and otherwise the selection (typeset by the server).
 	// The term cap of a cell, as a sentence, or ''.
-	// A cap on fewer powers than the picked ones reaches the cell because its
-	// solutions hold for those powers too; the family gives none of the cell's.
-	const fromFewer = (entry: { exponents: string }) =>
-		entry.exponents.split(',').length < data.picked.length;
 	const capNote = (a: number, b: number) => {
 		const [entry] = capsOfSelection(data.picked, a, b, data.signed);
 		if (!entry) return '';
-		const below = `new ones are taken only with all terms below ${entry.cap.toLocaleString('en-US')}`;
-		return fromFewer(entry)
-			? `. Solutions here also hold for k = ${writeEntries(storedEntries(entry.exponents))}, where a parametric family gives infinitely many; ${below}`
-			: `. A parametric family gives infinitely many; ${below}`;
+		return `. A parametric family gives infinitely many; new ones are taken only with all terms below ${entry.cap.toLocaleString('en-US')}`;
 	};
 	const readout = $derived.by(() => {
 		if (!hovered || !renderTex) {
@@ -581,12 +574,9 @@
 					found before the limits changed on 31 December 2026.
 				{/if}
 				{#each data.shape && selectedCell?.within ? capsOfSelection(data.picked, data.shape[0], data.shape[1], data.signed) : [] as capped (capped.exponents)}
-					{fromFewer(capped)
-						? 'These solutions also hold for k = '
-						: 'A parametric family gives infinitely many solutions for k = '}{writeEntries(
+					A parametric family gives infinitely many solutions for k = {writeEntries(
 						storedEntries(capped.exponents)
-					)}{fromFewer(capped) ? ', where a parametric family gives infinitely many' : ''}; new ones
-					are accepted only with all terms below {capped.cap.toLocaleString('en-US')}.
+					)}; new ones are accepted only with all terms below {capped.cap.toLocaleString('en-US')}.
 				{/each}
 			{:else}
 				A multigrade is one set of terms that gives equal sums for several powers at once; the ideal

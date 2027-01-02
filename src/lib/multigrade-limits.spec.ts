@@ -178,18 +178,17 @@ describe('term caps of shapes', () => {
 		expect(cappedShape(',1s,2,3s,4,6,', 5, 5, 200n)).toContain('below 200');
 		expect(cappedShape(',1,2,4,6,', 5, 5, 10n ** 9n)).toBeNull();
 		expect(cappedShape(',1s,2,3s,4,6,', 5, 6, 10n ** 9n)).toBeNull();
-		// A cap reaches every part of its powers and every set of more powers;
-		// the one on exactly the powers counts first, else the nearest.
+		// A cap reaches every part of its powers, signed or not; the one on
+		// exactly the powers counts first, else the nearest.
 		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5, true)).toHaveLength(1);
 		expect(capsOfSelection([2, 4, 6], 5, 5)).toHaveLength(1);
 		expect(capsOfSelection([1, 3, 7], 6, 6).map((entry) => entry.cap)).toEqual([1000n]);
 		// Plain members of a family fill the signed cells too.
 		expect(capsOfSelection([1, 3, 5, 7], 6, 6, true)).toHaveLength(1);
-		// A plain solution holds with signs too (all +): a signed cap reaches it.
-		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5).map((entry) => entry.cap)).toEqual([200n]);
-		// Solutions for more powers than a cap's are limited by it.
+		// Never solutions for more powers than the cap's.
+		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5)).toHaveLength(0);
+		expect(capsOfSelection([2, 4, 3], 5, 5, true).map((entry) => entry.cap)).toEqual([200n]);
 		expect(capsOfSelection([1, 2, 4], 3, 3, true).map((entry) => entry.cap)).toEqual([50n]);
-		// Not with a plain power added: those are rarer solutions.
 		expect(capsOfSelection([2, 4, 6], 4, 4)).toHaveLength(0);
 		expect(capsOfSelection([1, 2, 3, 4, 5, 6, 7, 8, 9], 9, 11)).toHaveLength(0);
 		expect(capsOfSelection([1, 2, 4], 4, 4).map((entry) => entry.exponents)).toEqual(['1,2,4']);
@@ -198,7 +197,7 @@ describe('term caps of shapes', () => {
 		expect(cappedShape(',1,2,4,', 4, 4, 60n)).toBeNull();
 		expect(cappedShape(',1,3,7,', 6, 6, 1000n)).toContain('below 1,000');
 		expect(cappedShape(',1s,3,7,', 6, 6, 1000n)).toContain('below 1,000');
-		expect(cappedShape(',1,2,3,4,6,', 5, 5, 10n ** 9n)).toContain('below 200');
+		expect(cappedShape(',1,2,3,4,6,', 5, 5, 10n ** 9n)).toBeNull();
 	});
 });
 

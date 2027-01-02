@@ -131,8 +131,8 @@ export const SHAPE_TERM_CAPS: { exponents: string; a: number; b: number; cap: bi
 	{ exponents: '1,3,4', a: 4, b: 4, cap: 10n ** 10n },
 	// Reopened with a cap instead of refused (migration 0064): all its solutions
 	// below 50, from an exhaustive search, are listed, with and without ±1.
-	// The cap reaches the signed shape with ±1 too (capFor).
-	{ exponents: '2,4', a: 3, b: 3, cap: 50n }
+	{ exponents: '2,4', a: 3, b: 3, cap: 50n },
+	{ exponents: '1s,2,4', a: 3, b: 3, cap: 50n }
 ];
 
 // The cap of a shape, or undefined. `exponents` is the stored form with or
@@ -147,22 +147,10 @@ function within(small: string[], large: string[]) {
 	);
 }
 
-// Whether solutions with the powers `tokens` are those of a cap on `powers`
-// with only signed powers added: the family's solutions fill such a cell (every
-// {a, b, a + b} for k = 2, 4 holds for ±1 too), unlike one with a plain power
-// added, whose solutions are rarer ones the family does not give.
-function withSigns(powers: string[], tokens: string[]) {
-	const numbers = powers.map((token) => token.replace('s', ''));
-	return (
-		within(powers, tokens) &&
-		tokens.every((token) => token.endsWith('s') || numbers.includes(token))
-	);
-}
-
 // The cap that counts for solutions with the powers `tokens` and these numbers
-// of terms, or undefined. A cap reaches two ways: down to a part of its powers,
-// since the family behind it gives infinitely many solutions there too, and up
-// to its powers with signed ones added (withSigns). The
+// of terms, or undefined. A cap reaches every part of its powers, and the same
+// powers with some odd ones signed: the family behind it gives infinitely many
+// solutions there too, a plain one holding with all signs +. The
 // cap on exactly these powers counts first, else the one on the nearest set of
 // powers (the largest cap when several are as near).
 function capFor(tokens: string[], a: number, b: number) {
@@ -171,7 +159,7 @@ function capFor(tokens: string[], a: number, b: number) {
 	for (const entry of SHAPE_TERM_CAPS) {
 		if (entry.a !== a || entry.b !== b) continue;
 		const powers = entry.exponents.split(',');
-		if (!within(tokens, powers) && !withSigns(powers, tokens)) continue;
+		if (!within(tokens, powers)) continue;
 		// The cap on exactly these powers, as written, comes before any other.
 		const exact =
 			powers.length === tokens.length && within(powers, tokens) && within(tokens, powers);
