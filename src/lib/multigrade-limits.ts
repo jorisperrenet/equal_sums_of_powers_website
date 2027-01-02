@@ -147,10 +147,22 @@ function within(small: string[], large: string[]) {
 	);
 }
 
+// Whether solutions with the powers `tokens` are those of a cap on `powers`
+// with only signed powers added: the family's solutions fill such a cell (every
+// {a, b, a + b} for k = 2, 4 holds for ±1 too), unlike one with a plain power
+// added, whose solutions are rarer ones the family does not give.
+function withSigns(powers: string[], tokens: string[]) {
+	const numbers = powers.map((token) => token.replace('s', ''));
+	return (
+		within(powers, tokens) &&
+		tokens.every((token) => token.endsWith('s') || numbers.includes(token))
+	);
+}
+
 // The cap that counts for solutions with the powers `tokens` and these numbers
 // of terms, or undefined. A cap reaches two ways: down to a part of its powers,
 // since the family behind it gives infinitely many solutions there too, and up
-// to more powers, since such solutions are solutions for the capped powers. The
+// to its powers with signed ones added (withSigns). The
 // cap on exactly these powers counts first, else the one on the nearest set of
 // powers (the largest cap when several are as near).
 function capFor(tokens: string[], a: number, b: number) {
@@ -159,8 +171,11 @@ function capFor(tokens: string[], a: number, b: number) {
 	for (const entry of SHAPE_TERM_CAPS) {
 		if (entry.a !== a || entry.b !== b) continue;
 		const powers = entry.exponents.split(',');
-		if (!within(tokens, powers) && !within(powers, tokens)) continue;
-		const distance = Math.abs(powers.length - tokens.length);
+		if (!within(tokens, powers) && !withSigns(powers, tokens)) continue;
+		// The cap on exactly these powers, as written, comes before any other.
+		const exact =
+			powers.length === tokens.length && within(powers, tokens) && within(tokens, powers);
+		const distance = exact ? -1 : Math.abs(powers.length - tokens.length);
 		if (distance < bestDistance || (distance === bestDistance && best && entry.cap > best.cap)) {
 			best = entry;
 			bestDistance = distance;

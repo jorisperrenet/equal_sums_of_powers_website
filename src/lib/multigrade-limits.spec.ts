@@ -189,8 +189,10 @@ describe('term caps of shapes', () => {
 		expect(capsOfSelection([1, 2, 3, 4, 6], 5, 5).map((entry) => entry.cap)).toEqual([200n]);
 		// Solutions for more powers than a cap's are limited by it.
 		expect(capsOfSelection([1, 2, 4], 3, 3, true).map((entry) => entry.cap)).toEqual([50n]);
-		expect(capsOfSelection([2, 4, 6], 4, 4).map((entry) => entry.cap)).toEqual([50n]);
-		expect(capsOfSelection([1, 2, 4], 4, 4).map((entry) => entry.cap)).toEqual([100n]);
+		// Not with a plain power added: those are rarer solutions.
+		expect(capsOfSelection([2, 4, 6], 4, 4)).toHaveLength(0);
+		expect(capsOfSelection([1, 2, 3, 4, 5, 6, 7, 8, 9], 9, 11)).toHaveLength(0);
+		expect(capsOfSelection([1, 2, 4], 4, 4).map((entry) => entry.exponents)).toEqual(['1,2,4']);
 		expect(capsOfSelection([2, 4], 4, 4).map((entry) => entry.cap)).toEqual([50n]);
 		expect(capsOfSelection([1, 3], 5, 5).map((entry) => entry.cap)).toEqual([300n]);
 		expect(cappedShape(',1,2,4,', 4, 4, 60n)).toBeNull();
