@@ -122,7 +122,8 @@ export const SHAPE_TERM_CAPS: { exponents: string; a: number; b: number; cap: bi
 	{ exponents: '1s,2,3s,4,6', a: 6, b: 6, cap: 1000n },
 	{ exponents: '1s,2,3s,4,5s', a: 5, b: 6, cap: 60n },
 	{ exponents: '1,2,4,6,8', a: 7, b: 7, cap: 1000n },
-	{ exponents: '1,2,4', a: 4, b: 4, cap: 100n },
+	// Lowered from 100 on 2 January 2027 (migration 0066).
+	{ exponents: '1,2,4', a: 4, b: 4, cap: 60n },
 	{ exponents: '2,4', a: 4, b: 4, cap: 50n },
 	{ exponents: '1,3,5', a: 3, b: 5, cap: 1000n },
 	{ exponents: '1,2,3,4,5', a: 5, b: 6, cap: 300n },
@@ -144,7 +145,9 @@ export const SHAPE_TERM_CAPS: { exponents: string; a: number; b: number; cap: bi
 	// Reopened with a cap instead of refused (migration 0064): all its solutions
 	// below 50, from an exhaustive search, are listed, with and without ±1.
 	{ exponents: '2,4', a: 3, b: 3, cap: 50n },
-	{ exponents: '1s,2,4', a: 3, b: 3, cap: 50n }
+	{ exponents: '1s,2,4', a: 3, b: 3, cap: 50n },
+	// From the exhaustive search of the night of 2 January 2027 (migration 0066).
+	{ exponents: '3s,4', a: 4, b: 5, cap: 30n }
 ];
 
 // The cap of a shape, or undefined. `exponents` is the stored form with or

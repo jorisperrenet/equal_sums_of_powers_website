@@ -203,7 +203,11 @@ describe('term caps of shapes', () => {
 		expect(capsOfSelection([1, 2, 4], 4, 4).map((entry) => entry.exponents)).toEqual(['1,2,4']);
 		expect(capsOfSelection([2, 4], 4, 4).map((entry) => entry.cap)).toEqual([50n]);
 		expect(capsOfSelection([1, 3], 5, 5).map((entry) => entry.cap)).toEqual([300n]);
-		expect(cappedShape(',1,2,4,', 4, 4, 60n)).toBeNull();
+		expect(cappedShape(',1,2,4,', 4, 4, 59n)).toBeNull();
+		expect(cappedShape(',1,2,4,', 4, 4, 60n)).toContain('below 60');
+		expect(cappedShape(',3s,4,', 4, 5, 29n)).toBeNull();
+		expect(cappedShape(',3s,4,', 4, 5, 30n)).toContain('below 30');
+		expect(cappedShape(',3,4,', 4, 5, 100n)).toBeNull();
 		expect(cappedShape(',1,3,7,', 6, 6, 1000n)).toContain('below 1,000');
 		expect(cappedShape(',1s,3,7,', 6, 6, 1000n)).toContain('below 1,000');
 		expect(cappedShape(',1,2,3,4,6,', 5, 5, 10n ** 9n)).toBeNull();
